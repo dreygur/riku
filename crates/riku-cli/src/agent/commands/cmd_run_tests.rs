@@ -72,6 +72,24 @@ fn run_gives_the_command_only_path_home_and_the_app_env() {
     );
 }
 
+/// LIVE_ENV values were expanded when the deploy wrote them, so a `$` left
+/// in one is literal and must not be expanded again.
+#[test]
+fn run_takes_live_env_values_as_written() {
+    let (tmp, paths) = shop();
+    fs::create_dir_all(paths.env_root.join("shop")).unwrap();
+    fs::write(
+        paths.env_root.join("shop/LIVE_ENV"),
+        "HOME=/home/shop\nPASS=a$HOME\n",
+    )
+    .unwrap();
+
+    let resp = confirmed_run(&tmp, &paths, &["printenv".to_string(), "PASS".to_string()]);
+
+    let data = resp.data.expect("printenv produced no data");
+    assert_eq!(data["stdout"], "a$HOME\n");
+}
+
 #[test]
 fn run_returns_when_a_background_child_keeps_the_pipe_open() {
     let dir = tempfile::tempdir().unwrap();

@@ -11,8 +11,7 @@ use crate::config::RikuPaths;
 /// from riku.toml, so such a line must not reach `LIVE_ENV`, where
 /// `riku run` would take its `RIKU_MAX_*` limits from it.
 fn names_a_setting(line: &str) -> bool {
-    line.split_once('=')
-        .is_some_and(|(key, _)| is_table_env_key(key.trim()))
+    crate::util::env::assignment(line).is_some_and(|(key, _)| is_table_env_key(key))
 }
 
 /// Write `LIVE_ENV` file with resolved environment variables for the app.

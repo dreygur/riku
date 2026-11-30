@@ -60,6 +60,21 @@ fn readonly_mask_covers_a_reference_to_a_secret_redefined_later() {
 }
 
 #[test]
+fn readonly_mask_covers_an_exported_reference() {
+    let (_tmp, paths) = shop();
+    fs::write(
+        paths.env_root.join("shop/ENV"),
+        "API_KEY=old\nexport COPY=$API_KEY\nAPI_KEY=new\n",
+    )
+    .unwrap();
+
+    let got = cmd_agent_config_get(&paths, &AgentScope::Readonly, "shop", "COPY");
+
+    let value = &got.data.expect("get returned no data")["value"];
+    assert_eq!(value, "***", "the exported reference leaked the secret");
+}
+
+#[test]
 fn staging_agent_sees_secret_values() {
     let (_tmp, paths) = shop();
 

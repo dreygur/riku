@@ -97,7 +97,10 @@ fn a_setting_key_in_env_stays_out_of_live_env() -> Result<()> {
     let paths = make_paths(&tmp);
     setup_env_dir(&paths, "myapp");
     let env_file = paths.env_root.join("myapp").join("ENV");
-    fs::write(&env_file, "RIKU_MAX_CPU_SECONDS=1\nPORT=5000\n")?;
+    fs::write(
+        &env_file,
+        "RIKU_MAX_CPU_SECONDS=1\nexport RIKU_MAX_CPU_SECONDS=2\nPORT=5000\n",
+    )?;
 
     write_live_env("myapp", &paths, &HashMap::new())?;
 

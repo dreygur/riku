@@ -22,6 +22,17 @@ SECRET_KEY=supersecret
 DEBUG=false
 ```
 
+The file follows the basics of dotenv:
+
+- A line whose first non blank character is `#` is a comment. Blank lines are skipped.
+- An `export ` before the key is ignored, so `export PORT=5000` sets `PORT`.
+- The value is trimmed, then one pair of matching outer quotes is removed: `GREETING="hello world"` gives `hello world`. Quotes that do not match, such as `"abc'`, are kept as written.
+- A single quoted value is taken literally: `PASSWORD='pa$$word'` keeps its `$`. Bare and double quoted values are interpolated (see below).
+- There are no escape sequences, and a value cannot span lines.
+- Any other line without `=` is an error that stops the deploy.
+
+riku adds and removes its own routing keys in this file on deploy. It edits only those lines and leaves the rest of the file, comments and order included, as you wrote it.
+
 ### Variable Interpolation
 
 Environment variables support shell-style interpolation:

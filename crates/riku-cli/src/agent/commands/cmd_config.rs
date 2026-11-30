@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::agent::secret_keys::{is_secret, MASK};
 use crate::agent::types::{AgentResponse, AgentScope};
 use crate::config::RikuPaths;
+use crate::util::env::assignment;
 use crate::util::{existing_app, parse_settings};
 
 /// The app's ENV, expanded, plus the keys whose raw value references another
@@ -25,9 +26,9 @@ fn read_config(paths: &RikuPaths, app: &str) -> (HashMap<String, String>, HashSe
     let raw = fs::read_to_string(&config_file).unwrap_or_default();
     let referencing = raw
         .lines()
-        .filter_map(|line| line.split_once('='))
+        .filter_map(assignment)
         .filter(|(_, value)| value.contains('$'))
-        .map(|(key, _)| key.trim().to_string())
+        .map(|(key, _)| key.to_string())
         .collect();
     (env, referencing)
 }
