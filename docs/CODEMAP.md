@@ -290,6 +290,7 @@ Gotchas:
 - The supervisor is a lower crate: it must not call riku-cli or riku-deploy; behaviour reaches it through `ControlActions` injected by the binary.
 - The main loop is single threaded; `spawn_process` must not block (the reason isolation is a separate exec, see `process/isolation/mod.rs`).
 - A worker config runs only if its filename equals `WorkerName::file_name()` of its `[worker]` table (`daemon/config_file.rs`); a misnamed one is logged and ignored.
+- A worker config that fails to load, spawn or unload is logged with its file name and skipped (`daemon/config_watcher.rs`); it never stops startup, a reload or the event loop. Only an unreadable config directory or a notify error ends the loop.
 - `RIKU_ENV` defaults to production: missing cgroup v2 writes an error to stderr; set `development` or `dev` to downgrade it to a warning (`daemon/startup.rs`).
 - Health server bind failure and cgroup check failure are non-fatal; PID lock failure is fatal.
 - Env read: `RIKU_ENV`, `RIKU_HEALTH_PORT`, `RIKU_DASHBOARD_ORIGIN`; limits via `ResourceLimits::from_env` (`RIKU_MAX_*`, `RIKU_ISOLATION_*`).

@@ -43,9 +43,9 @@ impl Supervisor {
     /// Main event loop: reacts to config file changes and, on each idle
     /// timeout tick, runs the periodic maintenance sweep. Runs until a
     /// shutdown signal (SIGTERM/SIGINT) is observed. A watcher-reported
-    /// error, or a failure handling a config file event, aborts the loop
-    /// and propagates: matching the previous inline behavior where either
-    /// would exit `run()` entirely rather than being treated as recoverable.
+    /// error, or failing to read the config directory on reload, aborts the
+    /// loop and propagates. A single config file that fails is logged by
+    /// `handle_file_event` and never stops the loop.
     pub(super) fn run_event_loop(
         &mut self,
         rx: &mpsc::Receiver<notify::Result<notify::Event>>,
@@ -67,9 +67,7 @@ impl Supervisor {
                         Ok(event) => event,
                         Err(e) => return Err(e.into()),
                     };
-                    if let Err(e) = self.handle_file_event(event) {
-                        return Err(e);
-                    }
+                    self.handle_file_event(event);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     self.run_periodic_maintenance();

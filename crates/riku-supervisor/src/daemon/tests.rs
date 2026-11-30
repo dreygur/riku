@@ -107,6 +107,77 @@ fn test_sighup_triggers_reload_without_disturbing_unchanged_worker() {
     supervisor.process_manager.stop_all_processes().unwrap();
 }
 
+/// Writes `<app>@web.1.toml` running `sleep 60` in `working_dir`.
+fn write_web_worker(
+    config_dir: &std::path::Path,
+    app: &str,
+    working_dir: &std::path::Path,
+) -> std::path::PathBuf {
+    let config = create_worker_config(
+        app,
+        "web",
+        "sleep 60",
+        1,
+        HashMap::new(),
+        working_dir.to_str().unwrap(),
+        config_dir.join(format!("{app}.log")).to_str().unwrap(),
+    );
+    let path = config_dir.join(format!("{app}@web.1.toml"));
+    std::fs::write(&path, toml::to_string(&config).unwrap()).unwrap();
+    path
+}
+
+fn is_managed(supervisor: &Supervisor, process_id: &str) -> bool {
+    supervisor
+        .process_manager
+        .list_processes()
+        .iter()
+        .any(|p| p.process_id == process_id)
+}
+
+#[test]
+fn unspawnable_config_does_not_abort_startup() {
+    let tmp = TempDir::new().unwrap();
+    let config_dir = tmp.path().join("workers-enabled");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    write_web_worker(&config_dir, "badapp", &tmp.path().join("missing"));
+    write_web_worker(&config_dir, "goodapp", tmp.path());
+
+    let mut supervisor = Supervisor::new(config_dir).unwrap();
+    supervisor
+        .load_initial_configs()
+        .expect("a config whose worker cannot spawn must not abort startup");
+
+    assert!(
+        is_managed(&supervisor, "goodapp@web.1"),
+        "the healthy config must still be running after the bad one failed"
+    );
+    supervisor.process_manager.stop_all_processes().unwrap();
+}
+
+#[test]
+fn unspawnable_config_event_does_not_skip_the_rest() {
+    let tmp = TempDir::new().unwrap();
+    let config_dir = tmp.path().join("workers-enabled");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    let bad = write_web_worker(&config_dir, "badapp", &tmp.path().join("missing"));
+    let good = write_web_worker(&config_dir, "goodapp", tmp.path());
+
+    let mut supervisor = Supervisor::new(config_dir).unwrap();
+    let event = notify::Event {
+        kind: notify::EventKind::Create(notify::event::CreateKind::File),
+        paths: vec![bad, good],
+        attrs: notify::event::EventAttributes::default(),
+    };
+    supervisor.handle_file_event(event);
+
+    assert!(
+        is_managed(&supervisor, "goodapp@web.1"),
+        "a config after a failing one in the same event must still load"
+    );
+    supervisor.process_manager.stop_all_processes().unwrap();
+}
+
 #[test]
 fn rewritten_toml_resets_restart_count() {
     let tmp = TempDir::new().unwrap();
@@ -156,7 +227,7 @@ fn rewritten_toml_resets_restart_count() {
         paths: vec![toml_path],
         attrs: notify::event::EventAttributes::default(),
     };
-    supervisor.handle_file_event(event).unwrap();
+    supervisor.handle_file_event(event);
 
     let count = supervisor
         .process_manager
