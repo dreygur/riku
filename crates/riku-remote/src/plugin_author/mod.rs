@@ -14,8 +14,8 @@ mod skeleton;
 pub use keys::{cmd_plugins_keygen, cmd_plugins_sign};
 pub use scaffold::cmd_plugins_scaffold;
 
-/// The binary running an authoring command, which decides how the hints it
-/// prints name the commands to run next.
+/// The binary running a command. It decides how printed hints name the
+/// commands to run next, and whether a local command may use a client plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Program {
     Riku,

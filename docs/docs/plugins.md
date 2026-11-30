@@ -196,6 +196,15 @@ runs it instead of the built in command. Only these ten commands can be
 replaced: `apps`, `config`, `deploy`, `destroy`, `logs`, `ps`, `stats`,
 `run`, `restart`, `stop`. A file with any other name is never run.
 
+`riku` runs a client plugin only for a command it forwards to a server.
+When the command runs on this machine (`--local`, no server selected, or
+riku running as the ssh forced command on the server) the built in command
+runs and no plugin is looked up. `rk` never runs server code, so it also
+runs a plugin for a command with no server selected, with an empty `$1`.
+
+A plugin file must be owned by you and not writable by its group or by
+others. Riku refuses to run any other file and names it in the error.
+
 ### Plugin Location
 
 ```

@@ -24,6 +24,31 @@ pub(crate) fn is_executable(path: &Path) -> bool {
     }
 }
 
+/// Refuses a plugin file that someone other than `uid` could have written:
+/// one owned by another user, or writable by its group or by others.
+pub(crate) fn check_trusted(path: &Path, uid: u32) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let meta = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return Err(anyhow!("cannot read {}: {e}", path.display())),
+    };
+    if meta.uid() != uid {
+        return Err(anyhow!(
+            "refusing client plugin {}: not owned by uid {uid}",
+            path.display()
+        ));
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(anyhow!(
+            "refusing client plugin {}: writable by group or others. Run: chmod go-w {}",
+            path.display(),
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
 /// Execute a client plugin with the given arguments.
 ///
 /// Plugin interface:
