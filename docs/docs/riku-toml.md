@@ -146,6 +146,22 @@ deploy that finds both stops and asks you to keep one. `web` and a wsgi kind
 what their compose file or Dockerfile says, so a container app with
 `[processes]` or `[cron]` in `riku.toml` is refused.
 
+## Agent keys
+
+`[agent] staging_keys` lists the ENV keys an AI agent with `staging` scope may
+change with `config:set` and `config:unset`. Any other key needs `production`
+scope, and with no list a staging agent can change no key at all.
+
+```toml
+[agent]
+staging_keys = ["LOG_LEVEL", "FEATURE_FLAG"]
+```
+
+Keys match exactly, case included. A listed key must be a name `riku config
+set` can write, and may not be a riku setting. The section is read from the
+repo file only: the server override refuses it, so an agent, which only writes
+ENV, cannot widen its own list. See [AI agents](ai-agents.md).
+
 ## Server settings: riku settings
 
 Values that belong to the server, not the repo, go in the app's server

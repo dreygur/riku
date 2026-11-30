@@ -57,6 +57,12 @@ run as `riku agent ps myapp`.
   and values that reference another variable, as `***`.
 - `config:set` and `config:unset` redeploy. If the redeploy fails the error is
   `DEPLOY_FAILED` and the config is already saved.
+- A `staging` agent may only change the keys the app lists under
+  `[agent] staging_keys` in its repo `riku.toml`; any other key is
+  `PERMISSION_DENIED`, and with no list every key is. Keys such as
+  `NODE_OPTIONS` or `LD_PRELOAD` decide what code the workers run, so a free
+  choice of key would amount to `run`. A `production` agent may change any
+  key. See [riku.toml](riku-toml.md#agent-keys).
 - `logs` returns the last 100 lines of each log file.
 - `run` executes as the riku user, so it can do anything riku can. It uses no
   shell, gets only PATH, HOME and the app's live env, caps each output stream

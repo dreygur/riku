@@ -7,6 +7,11 @@
 //! the agent's words. Validation (riku settings, malformed pairs, newlines)
 //! is the same service `riku config set` uses, and runs before a token is
 //! issued or anything is written.
+//!
+//! Below production scope, every changed key must be listed under
+//! `[agent] staging_keys` in the app's repo `riku.toml`; with no list nothing
+//! may change. A free choice of key would let a staging agent run code in the
+//! workers (`NODE_OPTIONS`, `LD_PRELOAD`, ...), which only production may do.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,8 +20,9 @@ use serde_json::json;
 
 use crate::agent::confirm;
 use crate::agent::secret_keys::is_secret;
-use crate::agent::types::AgentResponse;
+use crate::agent::types::{AgentResponse, AgentScope};
 use crate::apps::{config_after_set, config_after_unset};
+use crate::config::app_settings::{AppSettings, Source};
 use crate::config::RikuPaths;
 use crate::deploy::env_setup::{redeploy, write_env};
 use crate::util::{existing_app, parse_settings};
@@ -56,6 +62,30 @@ fn changed_keys(before: &HashMap<String, String>, after: &HashMap<String, String
     keys
 }
 
+/// The refusal when `keys` holds one the app's repo `riku.toml` does not
+/// list under `[agent] staging_keys`, or `None` when every key is listed.
+/// No file or no list refuses every key.
+fn refuse_unlisted_keys(paths: &RikuPaths, app: &str, keys: &[String]) -> Option<AgentResponse> {
+    let settings = match AppSettings::load(&paths.app_settings_repo(app), Source::Repo) {
+        Ok(settings) => settings.unwrap_or_default(),
+        Err(e) => return Some(AgentResponse::error("CONFIG_FAILED", &e.to_string())),
+    };
+    let listed = settings.agent_staging_keys();
+    let unlisted: Vec<&str> = keys
+        .iter()
+        .filter(|key| !listed.contains(key))
+        .map(String::as_str)
+        .collect();
+    if unlisted.is_empty() {
+        return None;
+    }
+    let message = format!(
+        "{} not in [agent] staging_keys of riku.toml; changing it needs production scope",
+        unlisted.join(", ")
+    );
+    Some(AgentResponse::error("PERMISSION_DENIED", &message))
+}
+
 fn apply(
     paths: &RikuPaths,
     app: &str,
@@ -74,14 +104,21 @@ fn apply(
     }
 }
 
-fn change_config(
-    paths: &RikuPaths,
-    state: &Path,
-    app: &str,
+/// One agent request to change an app's config.
+struct Request<'a> {
+    scope: &'a AgentScope,
     change: ConfigChange,
-    words: &[String],
-    confirm_token: Option<&str>,
-) -> AgentResponse {
+    words: &'a [String],
+    confirm_token: Option<&'a str>,
+}
+
+fn change_config(paths: &RikuPaths, state: &Path, app: &str, request: Request) -> AgentResponse {
+    let Request {
+        scope,
+        change,
+        words,
+        confirm_token,
+    } = request;
     let app = match existing_app(app, &paths.app_root) {
         Ok(app) => app,
         Err(_) => {
@@ -105,6 +142,11 @@ fn change_config(
         Err(e) => return AgentResponse::error("INVALID_PARAMETERS", &e.to_string()),
     };
     let keys = changed_keys(&before, &after);
+    if *scope != AgentScope::Production {
+        if let Some(refusal) = refuse_unlisted_keys(paths, &app, &keys) {
+            return refusal;
+        }
+    }
     if !keys.iter().any(|key| is_secret(key)) {
         return apply(paths, &app, &after, &keys);
     }
@@ -118,30 +160,37 @@ fn change_config(
 /// Sets `KEY=VALUE` pairs and redeploys.
 pub fn cmd_agent_config_set(
     paths: &RikuPaths,
+    scope: &AgentScope,
     state: &Path,
     app: &str,
     settings: &[String],
     confirm_token: Option<&str>,
 ) -> AgentResponse {
-    change_config(
-        paths,
-        state,
-        app,
-        ConfigChange::Set,
-        settings,
+    let request = Request {
+        scope,
+        change: ConfigChange::Set,
+        words: settings,
         confirm_token,
-    )
+    };
+    change_config(paths, state, app, request)
 }
 
 /// Removes keys and redeploys.
 pub fn cmd_agent_config_unset(
     paths: &RikuPaths,
+    scope: &AgentScope,
     state: &Path,
     app: &str,
     keys: &[String],
     confirm_token: Option<&str>,
 ) -> AgentResponse {
-    change_config(paths, state, app, ConfigChange::Unset, keys, confirm_token)
+    let request = Request {
+        scope,
+        change: ConfigChange::Unset,
+        words: keys,
+        confirm_token,
+    };
+    change_config(paths, state, app, request)
 }
 
 #[cfg(test)]

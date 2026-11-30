@@ -10,15 +10,34 @@ fn shop() -> (tempfile::TempDir, RikuPaths) {
     (tmp, paths)
 }
 
+fn list_staging_keys(paths: &RikuPaths, keys: &str) {
+    let raw = format!("[agent]\nstaging_keys = [{keys}]\n");
+    fs::write(paths.app_settings_repo("shop"), raw).unwrap();
+}
+
 fn args(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| w.to_string()).collect()
 }
+
+fn error_code(resp: AgentResponse) -> Option<String> {
+    resp.error.map(|e| e.code)
+}
+
+const PRODUCTION: AgentScope = AgentScope::Production;
+const STAGING: AgentScope = AgentScope::Staging;
 
 #[test]
 fn secret_key_needs_a_token_bound_to_the_exact_values() {
     let (tmp, paths) = shop();
 
-    let asked = cmd_agent_config_set(&paths, tmp.path(), "shop", &args(&["DATABASE_URL=a"]), None);
+    let asked = cmd_agent_config_set(
+        &paths,
+        &PRODUCTION,
+        tmp.path(),
+        "shop",
+        &args(&["DATABASE_URL=a"]),
+        None,
+    );
     assert!(
         asked.confirmation_required,
         "secret key applied without asking"
@@ -27,14 +46,14 @@ fn secret_key_needs_a_token_bound_to_the_exact_values() {
 
     let swapped = cmd_agent_config_set(
         &paths,
+        &PRODUCTION,
         tmp.path(),
         "shop",
         &args(&["DATABASE_URL=evil"]),
         Some(&token),
     );
-    let code = swapped.error.map(|e| e.code);
     assert_eq!(
-        code.as_deref(),
+        error_code(swapped).as_deref(),
         Some("INVALID_TOKEN"),
         "token reused for other values"
     );
@@ -48,7 +67,14 @@ fn secret_key_needs_a_token_bound_to_the_exact_values() {
 fn plain_key_is_saved_and_a_failed_redeploy_says_so() {
     let (tmp, paths) = shop();
 
-    let resp = cmd_agent_config_set(&paths, tmp.path(), "shop", &args(&["DEBUG=1"]), None);
+    let resp = cmd_agent_config_set(
+        &paths,
+        &PRODUCTION,
+        tmp.path(),
+        "shop",
+        &args(&["DEBUG=1"]),
+        None,
+    );
 
     assert!(
         !resp.confirmation_required,
@@ -67,11 +93,93 @@ fn plain_key_is_saved_and_a_failed_redeploy_says_so() {
 fn riku_setting_is_refused_before_anything_is_written() {
     let (tmp, paths) = shop();
 
-    let resp = cmd_agent_config_set(&paths, tmp.path(), "shop", &args(&["RIKU_DOMAINS=x"]), None);
+    let resp = cmd_agent_config_set(
+        &paths,
+        &PRODUCTION,
+        tmp.path(),
+        "shop",
+        &args(&["RIKU_DOMAINS=x"]),
+        None,
+    );
 
-    let code = resp.error.map(|e| e.code);
-    assert_eq!(code.as_deref(), Some("INVALID_PARAMETERS"));
+    assert_eq!(error_code(resp).as_deref(), Some("INVALID_PARAMETERS"));
     assert!(!paths.env_root.join("shop/ENV").exists());
+}
+
+#[test]
+fn staging_cannot_set_a_key_the_app_does_not_list() {
+    let (tmp, paths) = shop();
+    list_staging_keys(&paths, "\"LOG_LEVEL\"");
+
+    let resp = cmd_agent_config_set(
+        &paths,
+        &STAGING,
+        tmp.path(),
+        "shop",
+        &args(&["LOG_LEVEL=debug", "NODE_OPTIONS=--require /tmp/evil.js"]),
+        None,
+    );
+
+    assert_eq!(error_code(resp).as_deref(), Some("PERMISSION_DENIED"));
+    assert!(
+        !paths.env_root.join("shop/ENV").exists(),
+        "ENV written although the request was refused"
+    );
+}
+
+#[test]
+fn staging_cannot_unset_any_key_when_the_app_lists_none() {
+    let (tmp, paths) = shop();
+    fs::write(paths.env_root.join("shop/ENV"), "LOG_LEVEL=info\n").unwrap();
+
+    let resp = cmd_agent_config_unset(
+        &paths,
+        &STAGING,
+        tmp.path(),
+        "shop",
+        &args(&["LOG_LEVEL"]),
+        None,
+    );
+
+    assert_eq!(error_code(resp).as_deref(), Some("PERMISSION_DENIED"));
+    let env = fs::read_to_string(paths.env_root.join("shop/ENV")).unwrap();
+    assert!(env.contains("LOG_LEVEL=info"), "ENV is {env:?}");
+}
+
+#[test]
+fn staging_may_set_a_key_the_app_lists() {
+    let (tmp, paths) = shop();
+    list_staging_keys(&paths, "\"LOG_LEVEL\"");
+
+    cmd_agent_config_set(
+        &paths,
+        &STAGING,
+        tmp.path(),
+        "shop",
+        &args(&["LOG_LEVEL=debug"]),
+        None,
+    );
+
+    let env = fs::read_to_string(paths.env_root.join("shop/ENV")).unwrap_or_default();
+    assert!(env.contains("LOG_LEVEL=debug"), "ENV is {env:?}");
+}
+
+#[test]
+fn production_may_set_a_key_the_app_does_not_list() {
+    let (tmp, paths) = shop();
+    list_staging_keys(&paths, "\"LOG_LEVEL\"");
+
+    cmd_agent_config_set(
+        &paths,
+        &PRODUCTION,
+        tmp.path(),
+        "shop",
+        &args(&["NODE_OPTIONS=--max-old-space-size=512"]),
+        None,
+    );
+
+    let env = fs::read_to_string(paths.env_root.join("shop/ENV")).unwrap_or_default();
+    assert!(env.contains("NODE_OPTIONS="), "ENV is {env:?}");
 }
 
 #[test]
@@ -80,6 +188,7 @@ fn one_argument_cannot_smuggle_a_second_key() {
 
     cmd_agent_config_set(
         &paths,
+        &PRODUCTION,
         tmp.path(),
         "shop",
         &args(&["DEBUG=1 API_KEY=x"]),
@@ -97,7 +206,14 @@ fn unsetting_a_secret_key_also_needs_a_token() {
     let (tmp, paths) = shop();
     fs::write(paths.env_root.join("shop/ENV"), "API_KEY=x\n").unwrap();
 
-    let resp = cmd_agent_config_unset(&paths, tmp.path(), "shop", &args(&["API_KEY"]), None);
+    let resp = cmd_agent_config_unset(
+        &paths,
+        &PRODUCTION,
+        tmp.path(),
+        "shop",
+        &args(&["API_KEY"]),
+        None,
+    );
 
     assert!(
         resp.confirmation_required,

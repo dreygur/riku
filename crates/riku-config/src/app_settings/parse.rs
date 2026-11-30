@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::keys::{self, Key, Scope};
 use super::values::{self, Value};
-use super::{processes, AppSettings, Problem, Source};
+use super::{agent, processes, AppSettings, Problem, Source};
 
 fn table_of<'a>(section: &str, value: &'a toml::Value) -> Result<&'a toml::Table, Problem> {
     match value.as_table() {
@@ -53,6 +53,23 @@ impl AppSettings {
         Ok(())
     }
 
+    fn add_agent_section(&mut self, table: &toml::Table, source: Source) -> Result<(), Problem> {
+        if source == Source::Server {
+            return Err(Problem {
+                section: "agent".to_string(),
+                key: None,
+                message: "[agent] belongs in the app repo riku.toml".to_string(),
+            });
+        }
+        match agent::staging_keys(table) {
+            Ok(keys) => {
+                self.agent_staging_keys = keys;
+                Ok(())
+            }
+            Err(problem) => Err(problem),
+        }
+    }
+
     fn add_section(
         &mut self,
         section: &str,
@@ -73,6 +90,9 @@ impl AppSettings {
             }
             let out = self.processes.get_or_insert_with(BTreeMap::new);
             return processes::add_section(section, table, out);
+        }
+        if section == "agent" {
+            return self.add_agent_section(table, source);
         }
         for (name, value) in table {
             match checked(section, name, value, source) {
