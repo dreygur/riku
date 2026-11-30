@@ -112,17 +112,19 @@ pub(crate) fn run(
             return Err(e);
         }
         // Keys a former Procfile web kind left would pick the port map or
-        // uWSGI template for the containers.
+        // uWSGI template for the containers. The ENV file keeps them until
+        // the containers have replaced that kind's workers, which serve
+        // through them until then.
         workers::web_env::drop_route_keys(&mut env);
+        if let Err(e) = deploy_container_app(app, paths, deltas, &env, progress) {
+            return Err(e);
+        }
         if let Err(e) = workers::web_env::clear_route_env(app, paths) {
             return Err(e);
         }
-        match deploy_container_app(app, paths, deltas, &env, progress) {
-            Ok(()) => procfile_deploy::Deployed {
-                runtime: containers::CONTAINER_RUNTIME.to_string(),
-                workers: String::new(),
-            },
-            Err(e) => return Err(e),
+        procfile_deploy::Deployed {
+            runtime: containers::CONTAINER_RUNTIME.to_string(),
+            workers: String::new(),
         }
     } else {
         let processes = match deploy_env::load_deploy_processes(app, paths) {
