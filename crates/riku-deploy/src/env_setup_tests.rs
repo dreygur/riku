@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 use tempfile::TempDir;
 
 fn make_paths(tmp: &TempDir) -> RikuPaths {
@@ -73,43 +74,90 @@ fn test_write_live_env_includes_in_memory_vars() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn test_write_live_env_reads_existing_env_file() -> Result<()> {
-    let tmp = TempDir::new().unwrap();
-    let paths = make_paths(&tmp);
-    setup_env_dir(&paths, "myapp");
-
-    // Write an ENV file ahead of time
-    let env_file = paths.env_root.join("myapp").join("ENV");
-    fs::write(&env_file, "SECRET_KEY=abc123\n")?;
-
-    let env = HashMap::new();
-    write_live_env("myapp", &paths, &env)?;
-
-    let content = fs::read_to_string(paths.env_root.join("myapp").join("LIVE_ENV"))?;
-    assert!(content.contains("SECRET_KEY=abc123"));
-    Ok(())
+fn read_live_env(paths: &RikuPaths, app: &str) -> HashMap<String, String> {
+    crate::util::env::parse_resolved_settings(&paths.env_root.join(app).join("LIVE_ENV")).unwrap()
 }
 
 #[test]
-fn a_setting_key_in_env_stays_out_of_live_env() -> Result<()> {
+fn live_env_holds_only_the_env_it_is_given() {
     let tmp = TempDir::new().unwrap();
     let paths = make_paths(&tmp);
     setup_env_dir(&paths, "myapp");
-    let env_file = paths.env_root.join("myapp").join("ENV");
     fs::write(
-        &env_file,
-        "RIKU_MAX_CPU_SECONDS=1\nexport RIKU_MAX_CPU_SECONDS=2\nPORT=5000\n",
-    )?;
+        paths.env_root.join("myapp").join("ENV"),
+        "DROPPED='x'\nBASE=/srv\nPATHLIKE=$BASE/x\n",
+    )
+    .unwrap();
+    let env = HashMap::from([("PATHLIKE".to_string(), "/srv/x".to_string())]);
 
-    write_live_env("myapp", &paths, &HashMap::new())?;
+    write_live_env("myapp", &paths, &env).unwrap();
 
-    let content = fs::read_to_string(paths.env_root.join("myapp").join("LIVE_ENV"))?;
+    let live = read_live_env(&paths, "myapp");
+    assert_eq!(live.get("DROPPED"), None, "LIVE_ENV: {live:?}");
+    assert_eq!(live.get("BASE"), None, "LIVE_ENV: {live:?}");
+    assert_eq!(live.get("PATHLIKE").map(String::as_str), Some("/srv/x"));
+}
+
+#[test]
+fn live_env_values_read_back_exactly() {
+    let tmp = TempDir::new().unwrap();
+    let paths = make_paths(&tmp);
+    let values = [
+        ("QUOTED", "'single' \"double\""),
+        ("DOLLAR", "$HOME/${APP}"),
+        ("HASH", "#not a comment # either"),
+        ("SPACES", "  padded  "),
+        ("EQUALS", "a=b=c"),
+        ("EMPTY", ""),
+    ];
+    let env: HashMap<String, String> = values
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+
+    write_live_env("myapp", &paths, &env).unwrap();
+
+    let live = read_live_env(&paths, "myapp");
+    for (key, value) in values {
+        assert_eq!(live.get(key).map(String::as_str), Some(value), "key {key}");
+    }
+}
+
+#[test]
+fn a_value_with_a_line_break_is_refused_and_live_env_is_not_written() {
+    let tmp = TempDir::new().unwrap();
+    let paths = make_paths(&tmp);
+    let env = HashMap::from([("CERT".to_string(), "line1\nINJECTED=1".to_string())]);
+
+    let err = write_live_env("myapp", &paths, &env).unwrap_err();
+
+    assert!(err.to_string().contains("CERT"), "error: {err:#}");
     assert!(
-        !content.contains("RIKU_MAX_CPU_SECONDS") && content.contains("PORT=5000"),
-        "LIVE_ENV:\n{content}"
+        !err.to_string().contains("INJECTED"),
+        "error must not echo the value: {err:#}"
     );
-    Ok(())
+    assert!(!paths.env_root.join("myapp").join("LIVE_ENV").exists());
+}
+
+#[test]
+fn a_setting_key_in_env_stays_out_of_live_env() {
+    let tmp = TempDir::new().unwrap();
+    let paths = make_paths(&tmp);
+    setup_env_dir(&paths, "myapp");
+    fs::write(
+        paths.env_root.join("myapp").join("ENV"),
+        "RIKU_MAX_CPU_SECONDS=1\nexport RIKU_MAX_CPU_SECONDS=2\nPORT=5000\n",
+    )
+    .unwrap();
+    let env = crate::config::app_config::load_env(&paths, "myapp")
+        .unwrap()
+        .env;
+
+    write_live_env("myapp", &paths, &env).unwrap();
+
+    let live = read_live_env(&paths, "myapp");
+    assert_eq!(live.get("RIKU_MAX_CPU_SECONDS"), None, "LIVE_ENV: {live:?}");
+    assert_eq!(live.get("PORT").map(String::as_str), Some("5000"));
 }
 
 #[test]
@@ -137,24 +185,6 @@ fn live_env_and_its_dir_are_owner_only() -> Result<()> {
         "env dir is mode {:o}",
         mode(&env_dir)
     );
-    Ok(())
-}
-
-#[test]
-fn test_write_live_env_skips_comment_lines_in_env_file() -> Result<()> {
-    let tmp = TempDir::new().unwrap();
-    let paths = make_paths(&tmp);
-    setup_env_dir(&paths, "myapp");
-
-    let env_file = paths.env_root.join("myapp").join("ENV");
-    fs::write(&env_file, "# This is a comment\nFOO=bar\n")?;
-
-    let env = HashMap::new();
-    write_live_env("myapp", &paths, &env)?;
-
-    let content = fs::read_to_string(paths.env_root.join("myapp").join("LIVE_ENV"))?;
-    assert!(!content.contains("# This is a comment"));
-    assert!(content.contains("FOO=bar"));
     Ok(())
 }
 
