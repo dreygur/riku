@@ -85,18 +85,31 @@ impl<'a> ReleaseLog<'a> {
             .collect()
     }
 
-    /// The most recent SHA different from the current one, the default
-    /// rollback target.
+    /// The default rollback target: the release the current one replaced.
+    ///
+    /// A rollback is recorded like any deploy, so the log alone cannot tell
+    /// it apart. The history is read as a stack instead: a SHA already on it
+    /// pops everything recorded after it. With `A B C B` the stack is `A B`
+    /// and the target is `A`, never the `C` that was rolled away from.
     pub fn previous(&self, app: &str) -> Option<String> {
-        let history = self.list(app);
-        let current = history.last()?.sha.clone();
-        history
-            .iter()
-            .rev()
-            .map(|r| &r.sha)
-            .find(|s| **s != current)
-            .cloned()
+        let mut lineage = release_lineage(self.list(app));
+        lineage.pop();
+        lineage.pop()
     }
+}
+
+/// The SHAs still in effect, oldest first, after popping every release a
+/// later return to an older SHA undid.
+fn release_lineage(history: Vec<Release>) -> Vec<String> {
+    history
+        .into_iter()
+        .fold(Vec::new(), |mut lineage, release| {
+            if let Some(at) = lineage.iter().position(|sha| *sha == release.sha) {
+                lineage.truncate(at);
+            }
+            lineage.push(release.sha);
+            lineage
+        })
 }
 
 #[cfg(test)]
@@ -124,5 +137,27 @@ mod tests {
 
         log.record("app", "ccc").unwrap();
         assert_eq!(log.previous("app").as_deref(), Some("bbb"));
+    }
+
+    #[test]
+    fn repeated_rollbacks_walk_back_through_history() {
+        let (_tmp, paths) = paths();
+        let log = ReleaseLog::new(&paths);
+        for sha in ["aaa", "bbb", "ccc"] {
+            log.record("app", sha).unwrap();
+        }
+
+        let first = log.previous("app").unwrap();
+        assert_eq!(first, "bbb", "the first rollback leaves ccc");
+        log.record("app", &first).unwrap();
+
+        let second = log.previous("app");
+        assert_eq!(
+            second.as_deref(),
+            Some("aaa"),
+            "the second rollback must not return to ccc"
+        );
+        log.record("app", "aaa").unwrap();
+        assert!(log.previous("app").is_none(), "nothing is older than aaa");
     }
 }
