@@ -39,6 +39,17 @@ fn rejects_bad_labels() {
 }
 
 #[test]
+fn rejects_a_wildcard_over_fewer_than_two_labels() {
+    for raw in ["*", "*.com"] {
+        let err = match parse(raw) {
+            Ok(d) => panic!("{raw:?} was accepted as {d}"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("wildcard"), "error for {raw:?}: {err}");
+    }
+}
+
+#[test]
 fn stops_at_first_bad_domain() {
     let good = parse_domains("a.com, b.com").unwrap();
     assert_eq!(good.len(), 2);
