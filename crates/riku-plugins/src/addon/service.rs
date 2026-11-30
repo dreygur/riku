@@ -206,7 +206,7 @@ impl<'a> AddonService<'a> {
 
         let mut out = String::new();
         for line in std::fs::read_to_string(&path).unwrap_or_default().lines() {
-            if !owned.contains(line_key(line)) {
+            if !sets_one_of(line, &owned) {
                 out.push_str(line);
                 out.push('\n');
             }
@@ -242,7 +242,7 @@ impl<'a> AddonService<'a> {
         };
         let mut out = String::new();
         for line in existing.lines() {
-            if !remove.contains(line_key(line)) {
+            if !sets_one_of(line, &remove) {
                 out.push_str(line);
                 out.push('\n');
             }
@@ -251,10 +251,10 @@ impl<'a> AddonService<'a> {
     }
 }
 
-/// The key of an ENV line (`KEY=VALUE` → `KEY`); non-assignment lines (blanks,
-/// comments) yield a key that never matches a real env key, so they survive.
-fn line_key(line: &str) -> &str {
-    line.split('=').next().unwrap_or("").trim()
+/// Whether an ENV line sets one of `keys`, read as `parse_settings` reads
+/// it, so `export KEY=...` counts. Blanks and comments never match.
+fn sets_one_of(line: &str, keys: &BTreeSet<&str>) -> bool {
+    crate::util::env::assignment(line).is_some_and(|(key, _)| keys.contains(key))
 }
 
 /// Extract the `{ "env": { ... } }` map an addon's `bind` returns as

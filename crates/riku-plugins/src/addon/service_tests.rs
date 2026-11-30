@@ -79,6 +79,27 @@ fn bind_preserves_unrelated_env_lines() {
     assert!(env.contains("DATABASE_URL=postgres:///db1"));
 }
 
+/// `export DATABASE_URL=...` sets the same key the addon owns, so bind
+/// replaces it and unbind removes it.
+#[test]
+fn bind_and_unbind_see_an_exported_key() {
+    let (_tmp, paths) = setup();
+    let svc = AddonService::new(&paths);
+    let env_file = paths.env_root.join("myapp/ENV");
+    std::fs::create_dir_all(env_file.parent().unwrap()).unwrap();
+    std::fs::write(&env_file, "export DATABASE_URL=old\nPORT=8080\n").unwrap();
+    svc.provision("fakedb", "db1").unwrap();
+
+    svc.bind("db1", "myapp").unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&env_file).unwrap(),
+        "PORT=8080\nDATABASE_URL=postgres:///db1\n"
+    );
+
+    svc.unbind("db1", "myapp").unwrap();
+    assert_eq!(std::fs::read_to_string(&env_file).unwrap(), "PORT=8080\n");
+}
+
 #[test]
 fn provision_twice_is_rejected() {
     let (_tmp, paths) = setup();
