@@ -173,8 +173,13 @@ pub fn create_worker_config(
         env.insert("RIKU_BIND_ADDRESS".to_string(), "127.0.0.1".to_string());
     }
 
-    // Read health check settings from environment
-    let health_check = env.get("RIKU_HEALTH_CHECK_URL").map(|_| HealthCheck {
+    // The probe calls the worker on its PORT, so a kind without one (a
+    // queue worker, say) gets no health check rather than one that always
+    // fails and restarts it.
+    let probe_url = env
+        .get("RIKU_HEALTH_CHECK_URL")
+        .filter(|_| env.contains_key("PORT"));
+    let health_check = probe_url.map(|_| HealthCheck {
         url: parse_env_or!(
             env,
             "RIKU_HEALTH_CHECK_URL",
