@@ -19,7 +19,8 @@ Review batch 1 (2026-11-30): merged as PR #121. Supervisor resilience,
 contrib unit removed, staging agent keys limited to riku.toml
 `[agent] staging_keys`, dashboard and control token fixes.
 
-Review batch 2 (2026-11-30): branch `fix/review-batch-2`. Rollback reads
+Review batch 2 (2026-11-30): branch `fix/review-batch-2`, PR #122 open.
+Rollback reads
 the release log as a stack (dashboard preselects the same target),
 backups 0600, failed submodule update fails the deploy, SCALING and
 release log written atomically, ENV edited line by line and read with
