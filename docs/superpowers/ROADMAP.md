@@ -15,12 +15,12 @@ Project status (owner, 2026-11-14): done at v0.1.9. No work is planned;
 start anything new only on the owner's request. The Next.js dashboard,
 the framework design and phase 4 were never started.
 
-Review batch (2026-11-30): branch `fix/review-batch`, local, not pushed.
+Review batch (2026-11-30): branch `fix/review-batch`, PR #121 open.
 Supervisor resilience (a bad config, a failed respawn, restart count
 decay, health checks only with a PORT, no second stop of a reaped pid),
 contrib unit removed, staging agent keys limited to riku.toml
-`[agent] staging_keys`, dashboard and control token fixes. Waiting on
-the owner's go to push and open the PR. Open from the review, not
+`[agent] staging_keys`, dashboard and control token fixes. Open from
+the review, not
 fixed: canary probe can hit the old process, slow probes and stops
 block the main loop, scale and stop skip the deploy lock, restore does
 not check link targets, plugin signatures cover only the entry file,
