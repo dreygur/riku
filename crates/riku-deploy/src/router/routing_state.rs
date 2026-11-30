@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::RikuPaths;
 
-const STATE_DIR: &str = "routing";
-const STATE_FILE: &str = "state.toml";
+pub(crate) const STATE_DIR: &str = "routing";
+pub(crate) const STATE_FILE: &str = "state.toml";
 const LOCK_FILE: &str = "lock";
 
 /// How an app is reached.

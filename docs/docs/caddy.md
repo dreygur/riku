@@ -67,7 +67,7 @@ shop.example.com, www.shop.example.com, http://shop.example.com, http://www.shop
 }
 ```
 
-- The domains come from `RIKU_DOMAINS`, split on spaces and commas. Each one is checked as a hostname, so a value such as `a.com {` fails the deploy and the previous site file stays as it was.
+- The domains come from `RIKU_DOMAINS`, split on spaces and commas. Each one is checked as a hostname, so a value such as `a.com {` fails the deploy and the previous site file stays as it was. A wildcard needs at least two labels after the `*`: `*.example.com` works, `*` and `*.com` fail.
 - The port is the app's web worker port, the same one nginx would proxy to.
 - An app without `RIKU_DOMAINS` gets no site. Dropping `RIKU_DOMAINS` and redeploying removes the old site file, so Caddy stops serving a stale route.
 - `riku destroy` removes the site file.

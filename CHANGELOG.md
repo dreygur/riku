@@ -7,8 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-11-30
+
+### Security
+
+- A staging agent may set or unset only the keys the app lists in
+  riku.toml `[agent] staging_keys`. Before, it could set `NODE_OPTIONS`
+  or `LD_PRELOAD` and run code, which only production may do.
+- An empty or blank dashboard token counts as no token, so it no longer
+  allows a non loopback bind. A blank `--token` falls back to
+  `RIKU_DASHBOARD_TOKEN`.
+- `control.token` and backup archives are created 0600 instead of
+  written and then chmodded, or left readable by every local user.
+- The server `riku` never runs laptop client plugins, so an app worker
+  cannot plant one in `~/.riku/client-plugins` to capture `config set`
+  values. `rk` refuses a plugin owned by someone other than you or root,
+  or writable by group or others.
+
+### Fixed
+
+- One worker config that failed to load or spawn stopped the supervisor,
+  and with it every app, and kept it from starting again. It is now
+  logged and skipped.
+- A worker whose respawn failed was dropped for good. It is retried
+  under the usual backoff.
+- The restart count never went down, so a worker crashing once a week
+  was given up on after its sixth crash. It resets after ten minutes up.
+- A worker without a PORT got a health check that always failed and
+  restarted it every minute or so.
+- A second stop of a stopped worker could signal an unrelated process
+  that had reused its pid.
+- `riku rollback` after a rollback went back to the bad release
+  (A B C, rollback, rollback landed on C). The release log is read as a
+  stack, and the dashboard preselects the same release.
+- Every deploy rewrote the ENV file from the parsed map: `$VAR`
+  references were frozen, comments dropped and lines shuffled. Deploys,
+  `config set` and `config unset` now change only their own lines.
+- A failed git submodule update no longer deploys with old submodules.
+- SCALING and the release log are written atomically. A torn SCALING
+  line no longer drops every kind to one copy; it is an error.
+- A failed switch from a Procfile app to containers no longer clears
+  the route keys the running workers need.
+- LIVE_ENV holds only the merged env, so `riku run` sees resolved values.
+
 ### Changed
 
+- ENV files are read with dotenv basics: a leading `export ` is dropped,
+  one pair of matching quotes around a value is stripped (single quoted
+  values are not expanded), and an indented `#` line is a comment.
+- A domain another app already serves is refused on deploy, naming that
+  app. A fallback domain another app claims is skipped instead. `*` and
+  `*.com` are refused as domains.
+- `riku backup --out` refuses an existing file instead of overwriting it.
+- `contrib/systemd/riku.service` is removed. It capped every app
+  together at 512M and half a CPU; `sudo riku init` writes the real unit.
+- `url` 2.5.9 and `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0592 and
+  RUSTSEC-2026-0620.
 - riku no longer depends on `chrono` or `croner`. Times use `jiff`, and
   cron schedules are evaluated by riku itself. `chrono` is unmaintained
   (RUSTSEC-2026-0543), which failed `cargo deny` and `cargo audit`.

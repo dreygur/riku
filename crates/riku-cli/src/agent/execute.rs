@@ -136,14 +136,14 @@ fn run_agent_command(
             if args.is_empty() {
                 AgentResponse::error("INVALID_PARAMETERS", "Missing app name")
             } else {
-                cmd_agent_config_set(paths, &state, &args[0], &args[1..], confirm_token)
+                cmd_agent_config_set(paths, scope, &state, &args[0], &args[1..], confirm_token)
             }
         }
         "config:unset" => {
             if args.is_empty() {
                 AgentResponse::error("INVALID_PARAMETERS", "Missing app name")
             } else {
-                cmd_agent_config_unset(paths, &state, &args[0], &args[1..], confirm_token)
+                cmd_agent_config_unset(paths, scope, &state, &args[0], &args[1..], confirm_token)
             }
         }
         "config:show" => {

@@ -40,6 +40,28 @@ fn switching_web_kind_drops_old_route_keys() {
     assert!(after_wsgi.contains_key("RIKU_NGINX_WSGI"), "{after_wsgi:?}");
 }
 
+/// The owner's ENV keeps its comments, order and unexpanded references; only
+/// the route keys change, in place.
+#[test]
+fn a_deploy_changes_only_the_route_lines_of_the_env_file() {
+    let tmp = TempDir::new().unwrap();
+    let paths = RikuPaths::for_tests(tmp.path());
+    let env_file = paths.env_root.join("shop").join("ENV");
+    std::fs::create_dir_all(env_file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &env_file,
+        "# database\nDB_NAME=shop\nRIKU_NGINX_PORTMAP=1\nDATABASE_URL=postgres://u:p@h/$DB_NAME\nRIKU_NGINX_WSGI=true\nZ_LAST = spaced \n",
+    )
+    .unwrap();
+
+    build_worker_env("shop", "web", copy_one(), &HashMap::new(), &[], &paths).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&env_file).unwrap(),
+        "# database\nDB_NAME=shop\nRIKU_NGINX_PORTMAP=true\nDATABASE_URL=postgres://u:p@h/$DB_NAME\nZ_LAST = spaced \n"
+    );
+}
+
 #[test]
 fn a_port_set_in_the_app_env_is_used_and_no_port_is_persisted() {
     let tmp = TempDir::new().unwrap();

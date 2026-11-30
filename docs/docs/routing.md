@@ -13,6 +13,15 @@ With no `routing.mode`, an app with a domain (its own or the fallback) is in
 domain mode, and one without is in port mode. The push output ends with the
 app's URL.
 
+A domain belongs to one app. A push that names a domain another app on the
+server already serves fails and names that app; remove the domain from the
+other app and redeploy it first. If that app no longer exists, delete its
+`[apps."<name>"]` entry from `~/.riku/routing/state.toml`. Names are compared
+without case, and a wildcard such as `*.apps.example.com` conflicts only with
+the same wildcard. When the name another app serves is this app's fallback
+domain, the push does not fail: the app gets no fallback domain and the push
+output says why.
+
 ## The fallback domain
 
 An app with no `domains` gets a name from the server's fallback pattern in

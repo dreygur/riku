@@ -15,6 +15,29 @@ Project status (owner, 2026-11-14): done at v0.1.9. No work is planned;
 start anything new only on the owner's request. The Next.js dashboard,
 the framework design and phase 4 were never started.
 
+Review batch 1 (2026-11-30): merged as PR #121. Supervisor resilience,
+contrib unit removed, staging agent keys limited to riku.toml
+`[agent] staging_keys`, dashboard and control token fixes.
+
+Review batch 2 (2026-11-30): branch `fix/review-batch-2`, PR #122 open.
+Rollback reads
+the release log as a stack (dashboard preselects the same target),
+backups 0600, failed submodule update fails the deploy, SCALING and
+release log written atomically, ENV edited line by line and read with
+dotenv basics, LIVE_ENV holds only the merged env, route keys cleared
+after a container deploy succeeds, no client plugins on the server,
+domain claims across apps refused, `*.com` refused.
+
+Open from both reviews, not fixed: canary probe can hit the old
+process, slow probes and stops block the main loop, scale and stop
+skip the deploy lock, restore does not check link targets, plugin
+signatures cover only the entry file, static sites serve dotfiles, no
+Host check on health reads, a name under another app's wildcard is not
+refused, a value with a line break fails the deploy only when LIVE_ENV
+is written, a partly failed container rollout keeps the route key in
+ENV, a deliberate push of an old SHA leaves no rollback target, bind
+source race in containers (plausible).
+
 Goal for 0.1.4 ("somewhat complete"): reached and released as v0.1.4 on
 2026-11-13 (small boards, nginx certificate fixes, `riku certs`, node
 `RIKU_NODE_VERSION` check, no `your-server` placeholders, release workflow

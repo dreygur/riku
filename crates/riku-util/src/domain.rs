@@ -60,6 +60,13 @@ impl TryFrom<&str> for Domain {
             return Err(anyhow!("invalid domain {raw:?}: not a hostname"));
         }
 
+        let labels = host.split('.').count();
+        if host.starts_with(WILDCARD) && labels < 3 {
+            return Err(anyhow!(
+                "invalid domain {raw:?}: a wildcard needs at least two labels after it, as in *.example.com"
+            ));
+        }
+
         Ok(Domain(host))
     }
 }

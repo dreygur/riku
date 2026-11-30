@@ -4,6 +4,7 @@ use super::ProcessManager;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::time::Duration;
 use tempfile::TempDir;
 
 /// Crash events for the riku tree under `home`, with the notify plugin
@@ -104,8 +105,7 @@ fn crash_triggers_app_restarted_event_through_the_real_notify_plugin() {
     // and restarted, rather than reaching into internals to force it.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
-        pm.check_processes()
-            .expect("check_processes should not error");
+        pm.check_processes();
         let restarted = pm
             .processes
             .get("testapp@web.1")
@@ -140,6 +140,40 @@ fn crash_triggers_app_restarted_event_through_the_real_notify_plugin() {
     assert!(request.contains("\"restart_count\":1"), "got: {request}");
 }
 
+#[test]
+fn worker_up_for_ten_minutes_starts_its_restart_count_over() {
+    let tmp = TempDir::new().unwrap();
+    let log = tmp.path().join("test.log");
+    let dir = tmp.path().to_str().unwrap();
+    let config = minimal_config("sleep 60", dir, log.to_str().unwrap());
+    let mut pm = ProcessManager::new().unwrap();
+    pm.spawn_process(&config).unwrap();
+    let process = pm.processes.get_mut("testapp@web.1").unwrap();
+    process.restart_count = 2;
+    let restarted = process.last_restart;
+
+    super::forgive_if_stable(
+        process,
+        "testapp@web.1",
+        restarted + Duration::from_secs(60),
+    );
+    assert_eq!(
+        process.restart_count, 2,
+        "a worker restarted a minute ago must keep its restart count"
+    );
+
+    super::forgive_if_stable(
+        process,
+        "testapp@web.1",
+        restarted + Duration::from_secs(11 * 60),
+    );
+    assert_eq!(
+        process.restart_count, 0,
+        "a worker up longer than the stable window must have its restarts forgiven"
+    );
+    pm.stop_all_processes().unwrap();
+}
+
 /// A crash that exceeds `max_restarts` never reaches `restart_process()`,
 /// it goes straight to removal, so `app.failed` has its own emit site
 /// (`emit_app_failed`, called from the `__remove__` branch). Verify it
@@ -170,8 +204,7 @@ fn exhausted_retries_triggers_app_failed_event_through_the_real_notify_plugin() 
     // and the process is permanently removed (max_restarts exceeded).
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
-        pm.check_processes()
-            .expect("check_processes should not error");
+        pm.check_processes();
         if !pm.processes.contains_key("testapp@web.1") {
             break;
         }

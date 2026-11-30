@@ -29,8 +29,9 @@ use serde_json::json;
 use crate::agent::confirm;
 use crate::agent::types::AgentResponse;
 use crate::config::RikuPaths;
+use crate::util::env::parse_resolved_settings;
+use crate::util::existing_app;
 use crate::util::resource_limits::ResourceLimits;
-use crate::util::{existing_app, parse_settings};
 
 const OUTPUT_CAP: usize = 64 * 1024;
 const RUN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -251,11 +252,11 @@ pub fn cmd_agent_run(
     if let Some(stop) = confirm::gate(state, "run", &bound, &app, confirm_token) {
         return stop;
     }
-    let mut live_env = HashMap::new();
     let live_env_path = paths.env_root.join(&app).join("LIVE_ENV");
-    if let Err(e) = parse_settings(&live_env_path, &mut live_env) {
-        return AgentResponse::error("COMMAND_FAILED", &e.to_string());
-    }
+    let live_env = match parse_resolved_settings(&live_env_path) {
+        Ok(live_env) => live_env,
+        Err(e) => return AgentResponse::error("COMMAND_FAILED", &e.to_string()),
+    };
     let dir = paths.app_root.join(&app);
     match run_captured(cmd, &dir, &command_env(live_env), RUN_TIMEOUT) {
         Ok(outcome) => outcome_response(&cmd[0], outcome),

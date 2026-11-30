@@ -36,9 +36,16 @@ impl SpawnedProcess {
     /// cgroup step runs even when the group step fails. Marks the process
     /// stopped so `Drop` does not stop it a second time.
     ///
+    /// A process already stopped is left alone: its pid was reaped and may
+    /// belong to another process by now, so signalling it again could hit
+    /// an unrelated group.
+    ///
     /// The process keeps its pid marker until it is dropped, after this
     /// returns, so deploy waits also cover the leftover group members.
     pub(crate) fn stop(&mut self, process_id: &str) -> Result<()> {
+        if self.stopped {
+            return Ok(());
+        }
         tracing::info!("Stopping process: {} (PID: {})", process_id, self.pid);
         self.stopped = true;
         let group = self.stop_group(process_id);

@@ -10,17 +10,22 @@
 //! `Any` + no auth would otherwise let any origin trigger destructive
 //! requests via DNS rebinding) from acting on the control plane.
 
+// Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+#![allow(clippy::question_mark)]
+
 use std::fs;
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
+use anyhow::{anyhow, Result};
+
+use crate::util::fs::write_private;
 use crate::util::token::generate_token;
 
 /// Load the control-plane token from disk, generating and persisting a new
 /// one on first use. The token file is created with `0600` permissions so
-/// only the owning user can read it.
-pub fn load_or_create_token(token_file: &Path) -> io::Result<String> {
+/// only the owning user can read it, with no window where it is wider.
+pub fn load_or_create_token(token_file: &Path) -> Result<String> {
     match fs::read_to_string(token_file) {
         Ok(existing) => {
             let trimmed = existing.trim();
@@ -29,37 +34,16 @@ pub fn load_or_create_token(token_file: &Path) -> io::Result<String> {
             }
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+        Err(e) => return Err(anyhow!("reading {}: {e}", token_file.display())),
     }
 
     let token = generate_token();
-
-    if let Some(parent) = token_file.parent() {
-        fs::create_dir_all(parent)?;
+    if let Err(e) = write_private(token_file, token.as_bytes()) {
+        return Err(e);
     }
-    fs::write(token_file, &token)?;
-    fs::set_permissions(token_file, fs::Permissions::from_mode(0o600))?;
-
     Ok(token)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    #[test]
-    fn generates_and_persists_token_with_owner_only_perms() {
-        let dir = tempfile::tempdir().unwrap();
-        let token_file = dir.path().join("control.token");
-
-        let first = load_or_create_token(&token_file).unwrap();
-        assert_eq!(first.len(), 64);
-
-        let perms = fs::metadata(&token_file).unwrap().permissions();
-        assert_eq!(perms.mode() & 0o777, 0o600);
-
-        let second = load_or_create_token(&token_file).unwrap();
-        assert_eq!(first, second, "token must be stable across reloads");
-    }
-}
+#[path = "auth_tests.rs"]
+mod tests;

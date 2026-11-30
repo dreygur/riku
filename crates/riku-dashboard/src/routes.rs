@@ -110,12 +110,22 @@ async fn api_releases(
         Ok(a) => a,
         Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
     };
-    let releases: Vec<_> = crate::deploy::releases::ReleaseLog::new(&state.paths)
-        .list(&app)
+    Json(release_rows(&state.paths, &app)).into_response()
+}
+
+/// The release history, oldest first, one `{ts, sha, rollback_target}`
+/// object per release. `rollback_target` is true on the rows holding the SHA
+/// `riku rollback` with no `--to` would deploy (`ReleaseLog::previous`).
+fn release_rows(paths: &crate::config::RikuPaths, app: &str) -> Vec<serde_json::Value> {
+    let log = crate::deploy::releases::ReleaseLog::new(paths);
+    let target = log.previous(app);
+    log.list(app)
         .into_iter()
-        .map(|r| serde_json::json!({ "ts": r.ts, "sha": r.sha }))
-        .collect();
-    Json(releases).into_response()
+        .map(|r| {
+            let rollback_target = target.as_deref() == Some(r.sha.as_str());
+            serde_json::json!({ "ts": r.ts, "sha": r.sha, "rollback_target": rollback_target })
+        })
+        .collect()
 }
 
 /// Enforce the Host allowlist (DNS-rebinding guard) and the API token. Returns
@@ -206,5 +216,36 @@ mod tests {
         let mut right = HashMap::new();
         right.insert("token".to_string(), "secret".to_string());
         assert!(authorize(&st, &host, &right).is_none());
+    }
+
+    #[test]
+    fn releases_mark_the_cli_rollback_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = RikuPaths::from_dirs(tmp.path().join(".riku"), tmp.path());
+        let log = crate::deploy::releases::ReleaseLog::new(&paths);
+        for sha in ["aaa", "bbb", "ccc", "bbb"] {
+            log.record("shop", sha).unwrap();
+        }
+
+        let rows = release_rows(&paths, "shop");
+        let targets: Vec<(&str, bool)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row["sha"].as_str().unwrap(),
+                    row["rollback_target"].as_bool().unwrap_or(false),
+                )
+            })
+            .collect();
+        assert_eq!(
+            targets,
+            [
+                ("aaa", true),
+                ("bbb", false),
+                ("ccc", false),
+                ("bbb", false)
+            ],
+            "only aaa, the release bbb replaced, is the rollback target"
+        );
     }
 }

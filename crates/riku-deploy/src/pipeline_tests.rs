@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 
 use super::deploy_container_app;
 use crate::containers::mock_state::{deploy, mock_server_with_domain, DB_AND_WEB};
@@ -7,20 +8,8 @@ use crate::progress::DeployProgress;
 use crate::releases::ReleaseLog;
 use crate::util::deploy_logger::DeployLogger;
 
-/// An engine the deploy user cannot reach stops a container deploy before
-/// it changes anything: no pre-deploy hook runs, and the error names the
-/// operator's two choices.
-#[test]
-fn container_deploy_stops_first_when_the_engine_socket_is_refused() {
-    let tmp = tempfile::tempdir().unwrap();
-    let paths = crate::config::RikuPaths::for_tests(tmp.path());
-    let checkout = paths.app_root.join("shop");
-    std::fs::create_dir_all(&checkout).unwrap();
-    std::fs::write(
-        checkout.join("compose.yaml"),
-        "services:\n  web:\n    image: nginx\n",
-    )
-    .unwrap();
+/// Make `checkout` a git repository whose HEAD holds every file in it.
+fn commit_checkout(checkout: &Path) {
     for args in [
         &["init", "-q"][..],
         &["add", "."][..],
@@ -37,13 +26,30 @@ fn container_deploy_stops_first_when_the_engine_socket_is_refused() {
     ] {
         let out = std::process::Command::new("git")
             .arg("-C")
-            .arg(&checkout)
+            .arg(checkout)
             .args(args)
             .env_remove("GIT_DIR")
             .output()
             .unwrap();
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
+}
+
+/// An engine the deploy user cannot reach stops a container deploy before
+/// it changes anything: no pre-deploy hook runs, and the error names the
+/// operator's two choices.
+#[test]
+fn container_deploy_stops_first_when_the_engine_socket_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = crate::config::RikuPaths::for_tests(tmp.path());
+    let checkout = paths.app_root.join("shop");
+    std::fs::create_dir_all(&checkout).unwrap();
+    std::fs::write(
+        checkout.join("compose.yaml"),
+        "services:\n  web:\n    image: nginx\n",
+    )
+    .unwrap();
+    commit_checkout(&checkout);
     let engine = socket_refusing_engine(tmp.path());
     crate::config::settings::save_key(
         &paths,
@@ -92,4 +98,36 @@ fn container_prepare_failure_keeps_the_previous_release() {
         progress.previous_release_runs(),
         "no copy was replaced, so the previous release still runs"
     );
+}
+
+/// A Procfile app pushed as containers whose release fails keeps its old
+/// workers, so its route key must stay for the next router rebuild. The
+/// next deploy that succeeds removes it.
+#[test]
+fn the_procfile_route_key_goes_only_once_the_containers_deploy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = mock_server_with_domain(tmp.path(), "myapp", DB_AND_WEB, "myapp.example.com");
+    let env_file = server.paths.env_root.join("myapp").join("ENV");
+    std::fs::write(&env_file, "RIKU_NGINX_PORTMAP=true\n").unwrap();
+    let checkout = server.paths.app_root.join("myapp");
+    std::fs::write(checkout.join("Procfile"), "release: echo migrate\n").unwrap();
+    commit_checkout(&checkout);
+    std::fs::write(server.state.join("release-exits"), "").unwrap();
+
+    let deployed = crate::do_deploy("myapp", &server.paths, &HashMap::new(), None);
+
+    assert!(
+        deployed.is_err(),
+        "the failing release must fail the deploy"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&env_file).unwrap(),
+        "RIKU_NGINX_PORTMAP=true\n",
+        "the route key went before the containers replaced the workers"
+    );
+
+    std::fs::remove_file(server.state.join("release-exits")).unwrap();
+    crate::do_deploy("myapp", &server.paths, &HashMap::new(), None).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&env_file).unwrap(), "");
 }

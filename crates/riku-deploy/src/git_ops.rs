@@ -125,43 +125,53 @@ pub fn git_reset(app_path: &Path, newrev: &str) -> Result<()> {
     Ok(())
 }
 
-/// Init and update git submodules (best-effort; logs warnings on failure).
-pub fn git_update_submodules(app_path: &Path) {
-    let init = Command::new("git")
-        .args(["submodule", "init"])
-        .current_dir(app_path)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .status();
-
-    if let Err(e) = init {
-        display::warn(&format!("git submodule init failed: {}", e));
+/// Init and update git submodules. A submodule that cannot be fetched or
+/// checked out is an error naming the git command, so the deploy stops
+/// before it builds a tree with a missing submodule.
+// Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+#[allow(clippy::question_mark)]
+pub fn git_update_submodules(app_path: &Path) -> Result<()> {
+    if let Err(e) = run_submodule(app_path, &["init"]) {
+        return Err(e);
     }
+    run_submodule(app_path, &["update", "--recursive"])
+}
 
-    let update = Command::new("git")
-        .args(["submodule", "update", "--recursive"])
+fn run_submodule(app_path: &Path, args: &[&str]) -> Result<()> {
+    let command = format!("git submodule {}", args.join(" "));
+    let status = Command::new("git")
+        .arg("submodule")
+        .args(args)
         .current_dir(app_path)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .status();
-
-    if let Err(e) = update {
-        display::warn(&format!("git submodule update failed: {}", e));
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(anyhow::anyhow!(
+            "{command} failed (exit {})",
+            status.code().unwrap_or(-1)
+        )),
+        Err(e) => Err(anyhow::anyhow!("cannot run {command}: {e}")),
     }
 }
 
 /// Fetch latest changes and optionally hard-reset to `newrev`.
 ///
-/// When `newrev` is `Some`, the working tree is reset and submodules are updated.
+/// When `newrev` is `Some`, the working tree is reset and submodules are
+/// updated; a failure of either is returned.
+// Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+#[allow(clippy::question_mark)]
 pub fn sync_app_repo(app_path: &Path, newrev: Option<&str>) -> Result<()> {
     git_fetch(app_path);
 
-    if let Some(rev) = newrev {
-        git_reset(app_path, rev)?;
-        git_update_submodules(app_path);
+    let Some(rev) = newrev else {
+        return Ok(());
+    };
+    if let Err(e) = git_reset(app_path, rev) {
+        return Err(e);
     }
-
-    Ok(())
+    git_update_submodules(app_path)
 }
 
 #[cfg(test)]
@@ -295,6 +305,44 @@ mod tests {
     fn test_git_update_submodules_no_submodules() {
         // Repo with no submodules: should complete without panic
         let (_bare, work, _sha) = make_git_repo();
-        git_update_submodules(work.path());
+        git_update_submodules(work.path()).unwrap();
+    }
+
+    #[test]
+    fn unreachable_submodule_fails_the_sync() {
+        let (_bare, work, sha) = make_git_repo();
+        let missing = work.path().join("no-such-repo");
+        std::fs::write(
+            work.path().join(".gitmodules"),
+            format!(
+                "[submodule \"lib\"]\n\tpath = lib\n\turl = {}\n",
+                missing.display()
+            ),
+        )
+        .unwrap();
+        let in_work = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(work.path())
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed: {out:?}");
+        };
+        in_work(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{sha},lib"),
+        ]);
+        in_work(&["add", ".gitmodules"]);
+        in_work(&["commit", "-m", "add submodule"]);
+        let head = head_sha(work.path()).unwrap();
+
+        let err = sync_app_repo(work.path(), Some(&head)).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("git submodule update"),
+            "error should name the git command: {err:#}"
+        );
     }
 }

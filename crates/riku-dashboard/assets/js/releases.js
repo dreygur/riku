@@ -44,5 +44,6 @@ export function renderReleases(c) {
       : `<option value="${esc(sha)}">${esc(sha.slice(0, 8))} · ${esc(fmtWhen(num(r.ts)))}</option>`;
   }).join("");
   const keep = prev && c.releases.some((r, i) => i && r.sha === prev);
-  sel.value = keep ? prev : (c.releases[1] ? String(c.releases[1].sha) : "");
+  const target = c.releases.find((r, i) => i && r.rollback_target);
+  sel.value = keep ? prev : (target ? String(target.sha) : "");
 }

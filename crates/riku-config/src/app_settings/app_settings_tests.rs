@@ -241,3 +241,34 @@ fn set_get_unset_on_server_settings() {
     settings.unset("routing.domains");
     assert_eq!(settings.get("routing.domains"), None);
 }
+
+#[test]
+fn reads_agent_staging_keys_from_the_repo_file() {
+    let settings = repo("[agent]\nstaging_keys = [\"LOG_LEVEL\", \"FEATURE_FLAG\"]\n").unwrap();
+
+    assert_eq!(settings.agent_staging_keys(), ["LOG_LEVEL", "FEATURE_FLAG"]);
+    assert!(
+        repo("").unwrap().agent_staging_keys().is_empty(),
+        "no [agent] section must list no keys"
+    );
+}
+
+#[test]
+fn refuses_a_riku_setting_in_agent_staging_keys() {
+    let message = err(repo("[agent]\nstaging_keys = [\"RIKU_DOMAINS\"]\n"));
+
+    assert!(
+        message.contains("agent.staging_keys") && message.contains("riku setting"),
+        "names the key and the reason: {message}"
+    );
+}
+
+#[test]
+fn refuses_agent_section_in_the_server_override() {
+    let message = err(server("[agent]\nstaging_keys = [\"LOG_LEVEL\"]\n"));
+
+    assert!(
+        message.contains("app repo"),
+        "says where it goes: {message}"
+    );
+}

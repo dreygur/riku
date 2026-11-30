@@ -443,9 +443,9 @@ dependencies = [
 
 [[package]]
 name = "curve25519-dalek"
-version = "5.0.0"
+version = "5.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5eed333089e2e1c1ac8c6c0398e5e2497b4c9926ca6d0365ed1e099afa5bc23"
+checksum = "94c1aa5a9b7626ed65ac0cf5ea9d4f1547af89017fbac20bd4de40022fff516f"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -621,9 +621,9 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -1649,7 +1649,7 @@ dependencies = [
 
 [[package]]
 name = "riku"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "riku-args"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1683,7 +1683,7 @@ dependencies = [
 
 [[package]]
 name = "riku-bundle"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "riku-caddy"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "riku-config",
@@ -1705,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "riku-cli"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1740,7 +1740,7 @@ dependencies = [
 
 [[package]]
 name = "riku-client"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1753,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "riku-config"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "riku-util",
@@ -1763,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "riku-container"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "nix",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "riku-dashboard"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "axum",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "riku-deploy"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "glob",
@@ -1829,14 +1829,14 @@ dependencies = [
 
 [[package]]
 name = "riku-error"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "riku-http"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "reqwest",
  "rustls",
@@ -1844,7 +1844,7 @@ dependencies = [
 
 [[package]]
 name = "riku-nginx"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "libc",
@@ -1857,21 +1857,21 @@ dependencies = [
 
 [[package]]
 name = "riku-plugin-clojure"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
 name = "riku-plugin-java"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
 ]
 
 [[package]]
 name = "riku-plugins"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "hex",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "riku-remote"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "clap",
@@ -1912,7 +1912,7 @@ dependencies = [
 
 [[package]]
 name = "riku-route"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "base64",
@@ -1931,7 +1931,7 @@ dependencies = [
 
 [[package]]
 name = "riku-supervisor"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "axum",
@@ -1962,7 +1962,7 @@ dependencies = [
 
 [[package]]
 name = "riku-util"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "anyhow",
  "colored",
@@ -2741,9 +2741,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

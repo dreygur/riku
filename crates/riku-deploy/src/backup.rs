@@ -9,10 +9,12 @@
 //! under one of *this app's* directories. A crafted archive cannot write
 //! elsewhere on disk or touch another app.
 
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 
 use crate::config::RikuPaths;
 use crate::util::validate_app_name;
@@ -38,8 +40,17 @@ impl<'a> BackupService<'a> {
     }
 
     /// Create a `tar.gz` of the app's existing components. Returns the path.
+    ///
+    /// The archive holds the app's ENV secrets, so it is created `0600` and
+    /// exclusively before tar writes a byte into it: an existing file or a
+    /// symlink at `out` is refused, never overwritten or followed.
+    // Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+    #[allow(clippy::question_mark)]
     pub fn backup(&self, app: &str, out: Option<&Path>) -> Result<PathBuf> {
-        let app = validate_app_name(app)?;
+        let app = match validate_app_name(app) {
+            Ok(app) => app,
+            Err(e) => return Err(e),
+        };
         let root = &self.paths.riku_root;
 
         let present: Vec<String> = self
@@ -53,19 +64,22 @@ impl<'a> BackupService<'a> {
 
         let out_path = match out {
             Some(p) => p.to_path_buf(),
-            None => std::env::current_dir()?.join(format!(
-                "{app}-backup-{}.tar.gz",
-                jiff::Timestamp::now().strftime("%Y%m%d-%H%M%S")
-            )),
+            None => match std::env::current_dir() {
+                Ok(dir) => dir.join(format!(
+                    "{app}-backup-{}.tar.gz",
+                    jiff::Timestamp::now().strftime("%Y%m%d-%H%M%S")
+                )),
+                Err(e) => return Err(anyhow!("cannot read the current directory: {e}")),
+            },
         };
 
-        let mut cmd = Command::new("tar");
-        cmd.arg("-czf").arg(&out_path).arg("-C").arg(root);
-        for rel in &present {
-            cmd.arg(rel);
-        }
-        if !cmd.status().context("running tar")?.success() {
-            bail!("tar failed creating the backup");
+        let archive = match create_private_archive(&out_path) {
+            Ok(file) => file,
+            Err(e) => return Err(e),
+        };
+        if let Err(e) = write_tar(root, &present, archive) {
+            let _ = std::fs::remove_file(&out_path);
+            return Err(e);
         }
         Ok(out_path)
     }
@@ -112,6 +126,36 @@ impl<'a> BackupService<'a> {
     }
 }
 
+fn create_private_archive(path: &Path) -> Result<File> {
+    let opened = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path);
+    match opened {
+        Ok(file) => Ok(file),
+        Err(e) => Err(anyhow!("cannot create backup file {}: {e}", path.display())),
+    }
+}
+
+/// Run `tar -czf -` over `members` of `root`, its output going to `archive`.
+fn write_tar(root: &Path, members: &[String], archive: File) -> Result<()> {
+    let status = Command::new("tar")
+        .arg("-czf")
+        .arg("-")
+        .arg("-C")
+        .arg(root)
+        .args(members)
+        .stdout(Stdio::from(archive))
+        .status();
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(anyhow!("tar failed creating the backup ({status})")),
+        Err(e) => Err(anyhow!("cannot run tar: {e}")),
+    }
+}
+
 fn allowed_prefixes(app: &str) -> [String; 4] {
     [
         format!("apps/{app}"),
@@ -146,6 +190,25 @@ fn validate_entries(app: &str, entries: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backup_archive_is_readable_by_its_owner_alone() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = RikuPaths::from_dirs(tmp.path().join(".riku"), tmp.path());
+        let env_dir = paths.riku_root.join("envs/myapp");
+        std::fs::create_dir_all(&env_dir).unwrap();
+        std::fs::write(env_dir.join("ENV"), "SECRET=hunter2\n").unwrap();
+        let out = tmp.path().join("myapp.tar.gz");
+
+        BackupService::new(&paths)
+            .backup("myapp", Some(&out))
+            .unwrap();
+
+        let mode = std::fs::metadata(&out).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "backup mode was {mode:o}");
+    }
 
     #[test]
     fn accepts_entries_under_the_app() {

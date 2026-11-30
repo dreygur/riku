@@ -20,8 +20,6 @@ use riku_remote::remote::target::Selection;
 use local::{check_supported, no_local_mode, run_without_server};
 use parse::parse;
 
-const PROGRAM: &str = Program::Rk.name();
-
 fn run(argv: Vec<String>) -> Result<()> {
     let matches = match parse(&argv) {
         Ok(matches) => matches,
@@ -47,7 +45,7 @@ fn run(argv: Vec<String>) -> Result<()> {
         Ok(target) => target,
         Err(e) => return Err(e),
     };
-    match run_or_forward(&argv, &matches, args, &target, PROGRAM) {
+    match run_or_forward(&argv, &matches, args, &target, Program::Rk) {
         Ok(Outcome::Done) => Ok(()),
         Ok(Outcome::Local(command)) => run_without_server(command),
         Err(e) => Err(e),

@@ -1,5 +1,8 @@
 //! Environment variable parsing, expansion, and configuration file utilities.
 
+// Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+#![allow(clippy::question_mark)]
+
 use anyhow::{anyhow, Result};
 use std::collections::HashMap;
 use std::fs;
@@ -30,8 +33,113 @@ pub fn expandvars(buffer: &str, env: &HashMap<String, String>, default: Option<&
         .to_string()
 }
 
+/// One line of an ENV file.
+pub(crate) enum SettingLine<'a> {
+    /// A blank line or a comment.
+    Skip,
+    /// `key=value`, the key trimmed and without an `export ` prefix, the
+    /// value as written.
+    Assign { key: &'a str, value: &'a str },
+    /// A line with no `=`.
+    Malformed,
+}
+
+impl<'a> SettingLine<'a> {
+    pub(crate) fn read(line: &'a str) -> SettingLine<'a> {
+        let start = line.trim_start();
+        if start.is_empty() || start.starts_with('#') {
+            return SettingLine::Skip;
+        }
+        match line.split_once('=') {
+            Some((key, value)) => SettingLine::Assign {
+                key: without_export(key.trim()),
+                value,
+            },
+            None => SettingLine::Malformed,
+        }
+    }
+}
+
+/// The key and raw value of an ENV line, read as [`parse_settings`] reads
+/// it: `None` for a blank line, a comment or a line without `=`. Code that
+/// scans ENV lines itself uses this, so `export KEY=...` is seen as `KEY`.
+pub fn assignment(line: &str) -> Option<(&str, &str)> {
+    match SettingLine::read(line) {
+        SettingLine::Assign { key, value } => Some((key, value)),
+        SettingLine::Skip | SettingLine::Malformed => None,
+    }
+}
+
+fn without_export(key: &str) -> &str {
+    match key.strip_prefix("export") {
+        Some(rest) if rest.starts_with(char::is_whitespace) => rest.trim_start(),
+        _ => key,
+    }
+}
+
+/// A trimmed ENV value with one pair of matching outer quotes taken off.
+enum Value<'a> {
+    /// Single quoted: taken as is.
+    Literal(&'a str),
+    /// Double quoted or bare: `$VAR` references are expanded.
+    Expanded(&'a str),
+}
+
+impl<'a> From<&'a str> for Value<'a> {
+    fn from(value: &'a str) -> Value<'a> {
+        let quoted = |quote: char| {
+            value
+                .strip_prefix(quote)
+                .and_then(|rest| rest.strip_suffix(quote))
+        };
+        if let Some(inner) = quoted('\'') {
+            return Value::Literal(inner);
+        }
+        Value::Expanded(quoted('"').unwrap_or(value))
+    }
+}
+
+/// `text` without NUL and other control characters, tabs kept.
+fn without_control_chars(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() || *c == '\t')
+        .collect()
+}
+
+fn read_settings_file(filename: &Path) -> Result<String> {
+    match fs::read_to_string(filename) {
+        Ok(content) => Ok(content),
+        Err(e) => Err(anyhow!("failed to read {}: {e}", filename.display())),
+    }
+}
+
+/// The key and raw value of every assignment in `content`, in order.
+fn assignments<'a>(filename: &Path, content: &'a str) -> Result<Vec<(&'a str, &'a str)>> {
+    let mut found = Vec::new();
+    for (index, line) in content.lines().enumerate() {
+        match SettingLine::read(line) {
+            SettingLine::Skip => {}
+            SettingLine::Assign { key, value } => found.push((key, value)),
+            SettingLine::Malformed => {
+                return Err(anyhow!(
+                    "{}:{}: malformed setting, expected KEY=VALUE",
+                    filename.display(),
+                    index + 1
+                ))
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Parse KEY=VALUE file with variable interpolation into `env`, skipping
 /// comments and blank lines, and return the merged map.
+///
+/// The basics of dotenv apply: an `export ` before the key is dropped, a
+/// line whose first non blank character is `#` is a comment, and one pair
+/// of matching outer quotes is taken off the trimmed value. A single quoted
+/// value is literal; a bare or double quoted one expands `$VAR` and
+/// `${VAR}`. There are no escape sequences.
 ///
 /// A line without `=` fails the whole file: `env` is left as it was and the
 /// error names the file and line but not the line itself, which may hold a
@@ -45,48 +153,65 @@ pub fn parse_settings(
         return Ok(HashMap::new());
     }
 
-    let content = match fs::read_to_string(filename) {
+    let content = match read_settings_file(filename) {
         Ok(content) => content,
-        Err(e) => return Err(anyhow!("failed to read {}: {e}", filename.display())),
+        Err(e) => return Err(e),
     };
-    let mut merged = env.clone();
-    for (index, line) in content.lines().enumerate() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some(eq_pos) = line.find('=') else {
-            return Err(anyhow!(
-                "{}:{}: malformed setting, expected KEY=VALUE",
-                filename.display(),
-                index + 1
-            ));
-        };
-        let k = line[..eq_pos].trim().to_string();
-        let v = line[eq_pos + 1..].trim();
-        // Strip null bytes and control characters (except common whitespace)
-        let cleaned: String = v
-            .chars()
-            .filter(|c| !c.is_control() || *c == '\t')
-            .collect();
-        let expanded = expandvars(&cleaned, &merged, None);
-        merged.insert(k, expanded);
-    }
+    let merged = match resolve(filename, &content, env.clone()) {
+        Ok(merged) => merged,
+        Err(e) => return Err(e),
+    };
 
     *env = merged.clone();
     Ok(merged)
 }
 
-/// Write key=value config file atomically (temp file + fsync + rename), so a
-/// crash mid-write never leaves a truncated ENV file for the next reader.
-///
-/// An ENV file holds the app's secrets, so the file is `0600`. Callers
-/// create its directory with [`super::fs::create_private_dir`].
-pub fn write_config(filename: &Path, bag: &HashMap<String, String>, separator: &str) -> Result<()> {
-    let mut content = String::new();
-    for (k, v) in bag.iter() {
-        content.push_str(&format!("{}{}{}\n", k, separator, v));
+/// [`parse_settings`] for ENV text already in memory, such as a planned
+/// change. `filename` only names the file in errors.
+pub fn parse_settings_text(filename: &Path, content: &str) -> Result<HashMap<String, String>> {
+    resolve(filename, content, HashMap::new())
+}
+
+fn resolve(
+    filename: &Path,
+    content: &str,
+    mut merged: HashMap<String, String>,
+) -> Result<HashMap<String, String>> {
+    let lines = match assignments(filename, content) {
+        Ok(lines) => lines,
+        Err(e) => return Err(e),
+    };
+    for (key, raw) in lines {
+        let resolved = match Value::from(raw.trim()) {
+            Value::Literal(text) => without_control_chars(text),
+            Value::Expanded(text) => expandvars(&without_control_chars(text), &merged, None),
+        };
+        merged.insert(key.to_string(), resolved);
     }
-    super::fs::write_private(filename, content.as_bytes())
+    Ok(merged)
+}
+
+/// Read a KEY=VALUE file riku wrote with values already resolved, such as
+/// `LIVE_ENV`: each value is taken exactly as it follows the `=`, with no
+/// unquoting or `$VAR` expansion, since expanding it again would change a
+/// `$` the app's value holds. Comments, blank lines and `export ` are
+/// handled as in [`parse_settings`], and so is a line without `=`. A
+/// missing file is an empty map.
+pub fn parse_resolved_settings(filename: &Path) -> Result<HashMap<String, String>> {
+    if !filename.exists() {
+        return Ok(HashMap::new());
+    }
+    let content = match read_settings_file(filename) {
+        Ok(content) => content,
+        Err(e) => return Err(e),
+    };
+    match assignments(filename, &content) {
+        Ok(lines) => Ok(lines
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect()),
+        Err(e) => Err(e),
+    }
 }
 
 #[cfg(test)]
@@ -189,6 +314,60 @@ mod tests {
         );
     }
 
+    fn parsed(text: &str) -> HashMap<String, String> {
+        let mut f = NamedTempFile::new().unwrap();
+        f.write_all(text.as_bytes()).unwrap();
+        f.flush().unwrap();
+        parse_settings(f.path(), &mut HashMap::new()).unwrap()
+    }
+
+    #[test]
+    fn export_prefix_is_not_part_of_the_key() {
+        let env = parsed("export FOO=1\nexport\tBAR=2\nexported=3\n");
+
+        assert_eq!(env.get("FOO").map(String::as_str), Some("1"), "{env:?}");
+        assert_eq!(env.get("BAR").map(String::as_str), Some("2"), "{env:?}");
+        assert_eq!(env.get("exported").map(String::as_str), Some("3"));
+    }
+
+    #[test]
+    fn one_pair_of_matching_quotes_is_stripped() {
+        let env = parsed("SPACED=\"a b\"\nSINGLE='x'\nMIXED=\"abc'\nLONE=\"\nNESTED='\"q\"'\n");
+
+        assert_eq!(env["SPACED"], "a b");
+        assert_eq!(env["SINGLE"], "x");
+        assert_eq!(env["MIXED"], "\"abc'");
+        assert_eq!(env["LONE"], "\"");
+        assert_eq!(env["NESTED"], "\"q\"");
+    }
+
+    #[test]
+    fn single_quoted_values_are_not_expanded() {
+        let env = parsed("BASE=/opt\nRAW='$BASE/x'\nCOOKED=\"$BASE/x\"\n");
+
+        assert_eq!(env["RAW"], "$BASE/x");
+        assert_eq!(env["COOKED"], "/opt/x");
+    }
+
+    #[test]
+    fn indented_comment_is_skipped() {
+        let env = parsed("  # a note without an equals sign\n\t# OLD=1\nKEY=value\n");
+
+        assert_eq!(env.len(), 1, "{env:?}");
+    }
+
+    #[test]
+    fn resolved_settings_are_read_as_written() {
+        let mut f = NamedTempFile::new().unwrap();
+        f.write_all(b"HOME=/h\nPASS=a$HOME\nQUOTED='x'\n").unwrap();
+        f.flush().unwrap();
+
+        let env = parse_resolved_settings(f.path()).unwrap();
+
+        assert_eq!(env["PASS"], "a$HOME");
+        assert_eq!(env["QUOTED"], "'x'");
+    }
+
     #[test]
     fn test_parse_settings_missing_file() {
         let mut env = HashMap::new();
@@ -204,27 +383,5 @@ mod tests {
         let mut env = HashMap::new();
         let result = parse_settings(f.path(), &mut env).unwrap();
         assert_eq!(result.get("KEY").unwrap(), "helloworldtest");
-    }
-
-    #[test]
-    fn test_write_config_default_separator() {
-        let f = NamedTempFile::new().unwrap();
-        let mut bag = HashMap::new();
-        bag.insert("KEY1".into(), "val1".into());
-        bag.insert("KEY2".into(), "val2".into());
-        write_config(f.path(), &bag, "=").unwrap();
-        let content = std::fs::read_to_string(f.path()).unwrap();
-        assert!(content.contains("KEY1=val1\n"));
-        assert!(content.contains("KEY2=val2\n"));
-    }
-
-    #[test]
-    fn test_write_config_custom_separator() {
-        let f = NamedTempFile::new().unwrap();
-        let mut bag = HashMap::new();
-        bag.insert("KEY".into(), "val".into());
-        write_config(f.path(), &bag, ": ").unwrap();
-        let content = std::fs::read_to_string(f.path()).unwrap();
-        assert!(content.contains("KEY: val\n"));
     }
 }

@@ -128,3 +128,36 @@ fn dropping_a_crashed_worker_stops_the_group_members_it_left() {
         "the member left by the crashed leader must be gone once it is dropped"
     );
 }
+
+#[test]
+fn stopping_a_stopped_worker_never_signals_its_old_pid() {
+    use std::os::unix::process::CommandExt;
+
+    let tmp = TempDir::new().unwrap();
+    let config = sleep_config(&tmp);
+    let mut pm = ProcessManager::new().unwrap();
+    pm.spawn_process(&config).expect("spawn");
+    let id = config.worker.name().to_string();
+    let mut stopped = pm.processes.remove(&id).unwrap();
+    stopped.stop(&id).expect("first stop");
+
+    // Stands in for a process that reused the stopped worker's pid.
+    let mut bystander = std::process::Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    stopped.pid = nix::unistd::Pid::from_raw(bystander.id() as i32);
+
+    let second = stopped.stop(&id);
+    // An error here means the second stop reaped the bystander itself.
+    let alive = matches!(bystander.try_wait(), Ok(None));
+    let _ = bystander.kill();
+    let _ = bystander.wait();
+
+    assert!(second.is_ok(), "second stop failed: {second:?}");
+    assert!(
+        alive,
+        "a second stop must not signal the pid it no longer owns"
+    );
+}
