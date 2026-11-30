@@ -10,7 +10,9 @@ use crate::config::RikuPaths;
 use crate::util::display;
 use crate::util::file_names::worker::WorkerName;
 
-/// The counts in an app's SCALING file, `kind=count` per line.
+/// The counts in an app's SCALING file, `kind=count` per line. A line that
+/// is not `kind=count` is an error naming it: skipping it would rewrite the
+/// file without that kind and drop it to one copy.
 fn read_counts(scaling_path: &std::path::Path) -> Result<HashMap<String, u32>> {
     let mut counts = HashMap::new();
     if !scaling_path.exists() {
@@ -25,11 +27,18 @@ fn read_counts(scaling_path: &std::path::Path) -> Result<HashMap<String, u32>> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some((key, val)) = line.split_once('=') {
-            if let Ok(count) = val.trim().parse::<u32>() {
-                counts.insert(key.trim().to_string(), count);
+        let parsed = line
+            .split_once('=')
+            .and_then(|(key, val)| val.trim().parse::<u32>().ok().map(|count| (key, count)));
+        match parsed {
+            Some((key, count)) => counts.insert(key.trim().to_string(), count),
+            None => {
+                return Err(anyhow!(
+                    "{}: '{line}' is not a kind=count line",
+                    scaling_path.display()
+                ))
             }
-        }
+        };
     }
     Ok(counts)
 }
@@ -72,15 +81,16 @@ impl ScalingBefore {
     pub(crate) fn restore(self, app: &str, paths: &RikuPaths) -> Result<()> {
         let path = scaling_path(app, paths);
         let restored = match self.0 {
-            Some(text) => fs::write(&path, text),
+            Some(text) => crate::util::write_private(&path, text.as_bytes()),
             None => match fs::remove_file(&path) {
+                Ok(()) => Ok(()),
                 Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
-                other => other,
+                Err(e) => Err(e.into()),
             },
         };
         match restored {
             Ok(()) => Ok(()),
-            Err(e) => Err(anyhow!("cannot restore {}: {e}", path.display())),
+            Err(e) => Err(anyhow!("cannot restore {}: {e:#}", path.display())),
         }
     }
 }
@@ -129,8 +139,8 @@ fn write_scaled_counts(
     if let Err(e) = crate::util::create_private_dir(&paths.env_root.join(app)) {
         return Err(anyhow!("cannot create the env dir of '{app}': {e}"));
     }
-    if let Err(e) = fs::write(&scaling_path, &scaling_content) {
-        return Err(anyhow!("cannot write {}: {e}", scaling_path.display()));
+    if let Err(e) = crate::util::write_private(&scaling_path, scaling_content.as_bytes()) {
+        return Err(anyhow!("cannot write {}: {e:#}", scaling_path.display()));
     }
     Ok((worker_counts, new_counts))
 }

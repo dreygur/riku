@@ -190,9 +190,9 @@ fn save_scaling(app: &str, paths: &RikuPaths, counts: &BTreeMap<String, u32>) ->
     if let Err(e) = crate::util::create_private_dir(&paths.env_root.join(app)) {
         return Err(anyhow!("cannot create the env directory of '{app}': {e}"));
     }
-    match fs::write(&path, text) {
+    match crate::util::write_private(&path, text.as_bytes()) {
         Ok(()) => Ok(()),
-        Err(e) => Err(anyhow!("cannot write {}: {e}", path.display())),
+        Err(e) => Err(anyhow!("cannot write {}: {e:#}", path.display())),
     }
 }
 

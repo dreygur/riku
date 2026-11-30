@@ -37,6 +37,29 @@ fn a_kind_missing_from_scaling_is_scaled_to_the_count_asked_for() {
 }
 
 #[test]
+fn an_unparsable_scaling_line_is_an_error_naming_it() {
+    let tmp = TempDir::new().unwrap();
+    let paths = make_paths(&tmp);
+    let env_dir = paths.env_root.join("myapp");
+    fs::create_dir_all(&env_dir).unwrap();
+    fs::write(env_dir.join("SCALING"), "web=3\nworker=two\n").unwrap();
+
+    let deltas: HashMap<String, i64> = [("web".to_string(), 1i64)].into_iter().collect();
+    let workers = make_workers(&["web", "worker"]);
+
+    let err = apply_scaling_deltas("myapp", &paths, &deltas, &workers).unwrap_err();
+    assert!(
+        err.to_string().contains("worker=two"),
+        "error should name the bad line: {err:#}"
+    );
+    assert_eq!(
+        fs::read_to_string(env_dir.join("SCALING")).unwrap(),
+        "web=3\nworker=two\n",
+        "a refused scale must leave SCALING as it was"
+    );
+}
+
+#[test]
 fn test_scaling_delta_applied_from_existing_count() {
     let tmp = TempDir::new().unwrap();
     let paths = make_paths(&tmp);

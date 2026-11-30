@@ -4,11 +4,11 @@
 //! `~/.riku/releases/<app>.log`. Rollback redeploys a prior SHA, git-native,
 //! fitting Riku's existing model where `apps/<app>` is a git working tree.
 
-use std::io::Write;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Result};
 
 use crate::config::RikuPaths;
 
@@ -37,25 +37,35 @@ impl<'a> ReleaseLog<'a> {
 
     /// Append a deployed SHA. A redeploy of the current SHA is a no-op, so the
     /// history isn't padded with duplicate consecutive entries.
+    ///
+    /// The whole log is rewritten atomically rather than appended to, so a
+    /// full disk or a crash never leaves a torn last line for the next
+    /// release to merge into.
     pub fn record(&self, app: &str, sha: &str) -> Result<()> {
         if self.list(app).last().map(|r| r.sha.as_str()) == Some(sha) {
             return Ok(());
         }
         let path = self.file(app);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+        let mut text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(anyhow!("cannot read {}: {e}", path.display())),
+        };
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
         }
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .with_context(|| format!("opening {}", path.display()))?;
-        writeln!(file, "{ts} {sha}")?;
-        Ok(())
+        text.push_str(&format!("{ts} {sha}\n"));
+        match crate::util::write_private(&path, text.as_bytes()) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(anyhow!(
+                "cannot record release in {}: {e:#}",
+                path.display()
+            )),
+        }
     }
 
     /// Delete the app's history, for `riku destroy`, so a new app of the same
@@ -137,6 +147,20 @@ mod tests {
 
         log.record("app", "ccc").unwrap();
         assert_eq!(log.previous("app").as_deref(), Some("bbb"));
+    }
+
+    #[test]
+    fn a_release_after_a_torn_line_stays_on_its_own_line() {
+        let (_tmp, paths) = paths();
+        let log = ReleaseLog::new(&paths);
+        let file = log.file("app");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "100 aaa").unwrap();
+
+        log.record("app", "bbb").unwrap();
+
+        let shas: Vec<String> = log.list("app").into_iter().map(|r| r.sha).collect();
+        assert_eq!(shas, ["aaa", "bbb"]);
     }
 
     #[test]
