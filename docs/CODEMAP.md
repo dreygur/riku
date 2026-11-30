@@ -320,7 +320,7 @@ Entry: `do_deploy`, `rollback` (src/lib.rs); `spawn_app` (supervisor_ctl.rs); `c
 - `src/app_stop.rs`: `stop_procfile_app`. Removes enabled worker configs and riku-made uWSGI sockets (`riku stop`).
 - `src/worker_control.rs`: `restart_worker`, `delete_worker` for one `kind` + ordinal. Validates app name and kind before building paths. Restart goes through `app_restart::restart_configs` for that one enabled config.
 - `src/teardown.rs`: `plugin_destroy`. Runtime plugin cleanup on destroy, detected with the merged env so `runtime.name` in riku.toml counts.
-- `src/backup.rs`: `BackupService::{backup, restore}`. tar.gz of `apps/`, `envs/`, `data/`, `repos/<app>.git`. Restore validates every member (no absolute, no `..`, must sit under this app's dirs).
+- `src/backup.rs`: `BackupService::{backup, restore}`. tar.gz of `apps/`, `envs/`, `data/`, `repos/<app>.git`, written by `tar -czf -` into a file created `0600` with `O_EXCL | O_NOFOLLOW` (an existing output path is an error). Restore validates every member (no absolute, no `..`, must sit under this app's dirs).
 - `src/containers/stats_publish.rs`: `publish_container_stats`, run by `deploy_containers` after a rollout that worked and before the supervisor `SIGHUP`: lists the app's containers and writes their rows into `stats.json` so `riku apps` counts them at once; failures are only logged.
 - `src/service_update.rs`: `pull_service`. Supervisor image watch: pull, compare image ids (`containers/image_update.rs`, without the `sha256:` prefix, which podman prints in `image ls` but not in a container's `Image`), replace only that service's copies.
 - `src/mock_engine.rs`: test doubles (script engine recording argv, parsed project). Test builds only.

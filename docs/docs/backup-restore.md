@@ -23,6 +23,10 @@ riku backup myapp --out /backups/myapp.tar.gz
 |--------|-------------|
 | `--out <OUT>` | Output path. Defaults to `./<app>-backup-<timestamp>.tar.gz` |
 
+The archive holds the app's environment, secrets included, so it is created
+readable by its owner alone (mode `0600`). Riku never overwrites an existing
+file: pick a new `--out` path or remove the old backup first.
+
 ## Restore an app
 
 ```bash
