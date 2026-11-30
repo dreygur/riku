@@ -28,14 +28,14 @@ fn refuses_a_domain_another_app_serves() {
 #[test]
 fn a_refused_claim_names_the_routing_state_entry_to_fix_by_hand() {
     let mut state = RoutingState::default();
-    deploy(&mut state, "gone", "shop.example.com").unwrap();
+    deploy(&mut state, "old.site", "shop.example.com").unwrap();
 
     let err = deploy(&mut state, "b", "shop.example.com")
         .unwrap_err()
         .to_string();
 
     assert!(
-        err.contains("routing/state.toml") && err.contains("[apps.gone]"),
+        err.contains("routing/state.toml") && err.contains("[apps.\"old.site\"]"),
         "{err}"
     );
 }

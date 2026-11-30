@@ -34,7 +34,7 @@ pub(crate) fn claimed<'a>(
 pub(crate) fn refuse_claimed(app: &str, domains: &[String], state: &RoutingState) -> Result<()> {
     match claimed(app, domains, state) {
         Some((domain, owner)) => Err(anyhow!(
-            "domain {domain} is already served by app '{owner}'; remove it from that app's RIKU_DOMAINS, or, if '{owner}' no longer exists, delete its [apps.{owner}] entry in {STATE_DIR}/{STATE_FILE} under the riku root"
+            "domain {domain} is already served by app '{owner}'; remove it from that app's RIKU_DOMAINS, or, if '{owner}' no longer exists, delete its [apps.\"{owner}\"] entry in {STATE_DIR}/{STATE_FILE} under the riku root"
         )),
         None => Ok(()),
     }
