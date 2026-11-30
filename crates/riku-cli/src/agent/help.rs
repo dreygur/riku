@@ -69,6 +69,8 @@ Response:
 Set configuration values and redeploy. Changing a key whose name contains
 SECRET, PASS, PWD, TOKEN, _KEY, AUTH, CREDENTIAL, PRIVATE or DATABASE_URL
 needs human confirmation; the token only works for the exact same request.
+A staging agent may only change keys the app lists under [agent]
+staging_keys in its repo riku.toml; production may change any key.
 
 Example:
   riku agent config:set myapp DEBUG=true
@@ -81,7 +83,8 @@ Response:
             r#"Usage: riku agent config:unset <app> KEY [KEY2 ...] [--confirm <token>]
 
 Remove configuration values and redeploy. Secret-looking keys need human
-confirmation, as for config:set.
+confirmation, and a staging agent is held to [agent] staging_keys, as
+for config:set.
 
 Example:
   riku agent config:unset myapp DEBUG"#

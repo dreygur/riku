@@ -3,12 +3,13 @@
 //! The file lives in the app repo (committed, read from the checkout) or on
 //! the server as an override at `<env_root>/<app>/riku.toml`. Each key maps to
 //! a `RIKU_*` env key through [`keys::KEYS`]; `[processes]` and `[cron]`
-//! replace the Procfile.
+//! replace the Procfile; `[agent] staging_keys` lists the ENV keys a staging
+//! agent may change.
 //!
 //! Security model: the repo file is pushed input, the override is operator
 //! input. Repo values are checked by charset in `values.rs`; server only keys
 //! (limits, isolation, binding, secrets) are refused in the repo file;
-//! process sections are refused in the override. Errors name the file, line
+//! process sections and `[agent]` are refused in the override. Errors name the file, line
 //! and key, never a value.
 
 #![allow(clippy::question_mark)]
@@ -20,6 +21,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
+mod agent;
 mod edit;
 pub mod keys;
 mod location;
@@ -66,6 +68,7 @@ impl Problem {
 pub struct AppSettings {
     values: Vec<(&'static Key, Value)>,
     processes: Option<BTreeMap<String, String>>,
+    agent_staging_keys: Vec<String>,
 }
 
 impl AppSettings {
@@ -152,6 +155,12 @@ impl AppSettings {
                 EnvName::RuntimeVersion => None,
             })
             .collect()
+    }
+
+    /// The ENV keys `[agent] staging_keys` lets a staging agent set or
+    /// unset; empty when the file has no such list.
+    pub fn agent_staging_keys(&self) -> &[String] {
+        &self.agent_staging_keys
     }
 
     /// `[processes]` plus `[cron]` in the shape `parse_procfile` returns;

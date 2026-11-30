@@ -150,6 +150,7 @@ fn test_create_worker_config_with_health_check() {
     env.insert("RIKU_HEALTH_CHECK_INTERVAL".to_string(), "60".to_string());
     env.insert("RIKU_HEALTH_CHECK_TIMEOUT".to_string(), "10".to_string());
     env.insert("RIKU_HEALTH_CHECK_RETRIES".to_string(), "5".to_string());
+    env.insert("PORT".to_string(), "5000".to_string());
 
     let config = create_worker_config(
         "testapp",
@@ -192,6 +193,15 @@ fn config_from_env(pairs: &[(&str, &str)]) -> WorkerConfig {
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
     create_worker_config("app", "web", "run", 1, env, "/srv/app", "/srv/log")
+}
+
+#[test]
+fn health_check_skips_a_worker_without_a_port() {
+    let worker = config_from_env(&[("RIKU_HEALTH_CHECK_URL", "/health")]);
+    assert!(
+        worker.options.health_check.is_none(),
+        "a worker with no PORT cannot be probed and must get no health check"
+    );
 }
 
 #[test]

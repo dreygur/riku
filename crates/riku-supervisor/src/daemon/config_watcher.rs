@@ -12,7 +12,9 @@ use crate::daemon::Supervisor;
 use crate::CONFIG_RELOAD_LOCK;
 
 impl Supervisor {
-    /// Reload all configurations - stop removed configs, start new/modified ones.
+    /// Reload all configurations: stop removed configs, start new or
+    /// modified ones. A config that fails is logged and the rest still run;
+    /// only failing to read the config directory is an error.
     pub(super) fn reload_all_configs(&mut self) -> Result<()> {
         // Acquire lock to prevent race with file watcher events. A prior
         // panic while holding this lock must not permanently break every
@@ -25,9 +27,15 @@ impl Supervisor {
         let mut current_configs: HashMap<String, std::path::PathBuf> = HashMap::new();
 
         if self.config_dir.exists() {
-            for entry in fs::read_dir(&self.config_dir)? {
-                let entry = entry?;
-                let path = entry.path();
+            let entries = match fs::read_dir(&self.config_dir) {
+                Ok(entries) => entries,
+                Err(e) => return Err(self.unreadable_config_dir(e)),
+            };
+            for entry in entries {
+                let path = match entry {
+                    Ok(entry) => entry.path(),
+                    Err(e) => return Err(self.unreadable_config_dir(e)),
+                };
 
                 if path.extension().and_then(|s| s.to_str()) == Some("toml") {
                     if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
@@ -47,7 +55,10 @@ impl Supervisor {
 
         for filename in &configs_to_remove {
             tracing::info!("Config file removed: {}", filename);
-            self.unload_config(filename)?;
+            if let Err(e) = self.unload_config(filename) {
+                tracing::error!("Error unloading config {}: {:#}", filename, e);
+                continue;
+            }
             self.watched_configs.remove(filename);
         }
 
@@ -87,25 +98,46 @@ impl Supervisor {
     }
 
     /// Load all existing configurations from the config directory.
+    ///
+    /// A file that fails to load is logged and skipped, so one broken
+    /// config cannot keep every other app down. It is still tracked, so
+    /// fixing the file brings it up through the watcher.
     pub(super) fn load_initial_configs(&mut self) -> Result<()> {
         if !self.config_dir.exists() {
             return Ok(());
         }
 
-        for entry in fs::read_dir(&self.config_dir)? {
-            let entry = entry?;
-            let path = entry.path();
+        let entries = match fs::read_dir(&self.config_dir) {
+            Ok(entries) => entries,
+            Err(e) => return Err(self.unreadable_config_dir(e)),
+        };
+        for entry in entries {
+            let path = match entry {
+                Ok(entry) => entry.path(),
+                Err(e) => return Err(self.unreadable_config_dir(e)),
+            };
 
             if path.extension().and_then(|s| s.to_str()) == Some("toml") {
                 if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
-                    self.load_config_file(&path, filename)?;
-                    self.watched_configs
-                        .insert(filename.to_string(), fs::metadata(&path)?.modified()?);
+                    if let Err(e) = self.load_config_file(&path, filename) {
+                        tracing::error!("Error loading config {}: {:#}", filename, e);
+                    }
+                    self.track_modified_time(&path, filename);
                 }
             }
         }
 
         Ok(())
+    }
+
+    fn unreadable_config_dir(&self, e: std::io::Error) -> anyhow::Error {
+        anyhow::anyhow!("cannot read {}: {e}", self.config_dir.display())
+    }
+
+    fn track_modified_time(&mut self, path: &Path, filename: &str) {
+        if let Ok(modified) = fs::metadata(path).and_then(|metadata| metadata.modified()) {
+            self.watched_configs.insert(filename.to_string(), modified);
+        }
     }
 
     fn reset_process_restarts(&mut self, filename: &str) {
@@ -117,74 +149,80 @@ impl Supervisor {
     }
 
     /// Handle file system events (create, modify, remove config files).
-    // Explicit match over `?` per project convention (.claude/CLAUDE.md rule 16).
-    #[allow(clippy::question_mark)]
-    pub(super) fn handle_file_event(&mut self, event: Event) -> Result<()> {
+    ///
+    /// A config file that fails to load, reload or unload is logged and
+    /// the remaining paths are still handled: one broken file must not
+    /// stop the supervisor.
+    pub(super) fn handle_file_event(&mut self, event: Event) {
         // Acquire lock to prevent race with manual reload (SIGHUP). See
         // `reload_all_configs` for why a poisoned lock is recovered here.
         let _lock = CONFIG_RELOAD_LOCK
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
 
-        for path in event.paths {
+        for path in &event.paths {
             if let Some(filename) = path.file_name().and_then(|s| s.to_str()) {
                 if path.extension().and_then(|s| s.to_str()) == Some("toml") {
-                    match event.kind {
-                        notify::EventKind::Create(_) => {
-                            tracing::info!("New config file detected: {}", filename);
-                            self.reset_process_restarts(filename);
-                            if let Err(e) = self.load_config_file(&path, filename) {
-                                return Err(e);
-                            }
-                            if let Ok(metadata) = fs::metadata(&path) {
-                                if let Ok(modified) = metadata.modified() {
-                                    self.watched_configs.insert(filename.to_string(), modified);
-                                }
-                            }
-                        }
-                        notify::EventKind::Modify(_) => {
-                            if let Ok(metadata) = fs::metadata(&path) {
-                                if let Ok(new_modified) = metadata.modified() {
-                                    if let Some(old_modified) = self.watched_configs.get(filename) {
-                                        if new_modified > *old_modified {
-                                            tracing::info!("Config file modified: {}", filename);
-                                            self.reset_process_restarts(filename);
-                                            if let Err(e) =
-                                                self.handle_modified_config(&path, filename)
-                                            {
-                                                return Err(e);
-                                            }
-                                            self.watched_configs
-                                                .insert(filename.to_string(), new_modified);
-                                        }
-                                    } else {
-                                        // File not yet tracked (e.g. atomic-write editors send
-                                        // Modify before Create). Treat as a new config.
-                                        tracing::info!(
-                                            "New config file detected via Modify: {}",
-                                            filename
-                                        );
-                                        self.reset_process_restarts(filename);
-                                        if let Err(e) = self.load_config_file(&path, filename) {
-                                            return Err(e);
-                                        }
-                                        self.watched_configs
-                                            .insert(filename.to_string(), new_modified);
-                                    }
-                                }
-                            }
-                        }
-                        notify::EventKind::Remove(_) => {
-                            tracing::info!("Config file removed: {}", filename);
-                            if let Err(e) = self.unload_config(filename) {
-                                return Err(e);
-                            }
-                            self.watched_configs.remove(filename);
-                        }
-                        _ => {}
+                    if let Err(e) = self.apply_config_event(&event.kind, path, filename) {
+                        tracing::error!("Error handling config {}: {:#}", filename, e);
                     }
                 }
             }
+        }
+    }
+
+    // Explicit match over `?` per project convention (.claude/CLAUDE.md rule 16).
+    #[allow(clippy::question_mark)]
+    fn apply_config_event(
+        &mut self,
+        kind: &notify::EventKind,
+        path: &Path,
+        filename: &str,
+    ) -> Result<()> {
+        match kind {
+            notify::EventKind::Create(_) => {
+                tracing::info!("New config file detected: {}", filename);
+                self.reset_process_restarts(filename);
+                if let Err(e) = self.load_config_file(path, filename) {
+                    return Err(e);
+                }
+                self.track_modified_time(path, filename);
+            }
+            notify::EventKind::Modify(_) => {
+                if let Ok(metadata) = fs::metadata(path) {
+                    if let Ok(new_modified) = metadata.modified() {
+                        if let Some(old_modified) = self.watched_configs.get(filename) {
+                            if new_modified > *old_modified {
+                                tracing::info!("Config file modified: {}", filename);
+                                self.reset_process_restarts(filename);
+                                if let Err(e) = self.handle_modified_config(path, filename) {
+                                    return Err(e);
+                                }
+                                self.watched_configs
+                                    .insert(filename.to_string(), new_modified);
+                            }
+                        } else {
+                            // File not yet tracked (e.g. atomic-write editors send
+                            // Modify before Create). Treat as a new config.
+                            tracing::info!("New config file detected via Modify: {}", filename);
+                            self.reset_process_restarts(filename);
+                            if let Err(e) = self.load_config_file(path, filename) {
+                                return Err(e);
+                            }
+                            self.watched_configs
+                                .insert(filename.to_string(), new_modified);
+                        }
+                    }
+                }
+            }
+            notify::EventKind::Remove(_) => {
+                tracing::info!("Config file removed: {}", filename);
+                if let Err(e) = self.unload_config(filename) {
+                    return Err(e);
+                }
+                self.watched_configs.remove(filename);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -260,15 +298,7 @@ impl Supervisor {
             return Ok(());
         }
 
-        if let Err(e) = self.process_manager.spawn_process(&worker_config) {
-            tracing::error!(
-                "Error spawning process for {}: {}",
-                worker_config.worker.app,
-                e
-            );
-            return Err(e);
-        }
-        Ok(())
+        self.process_manager.spawn_process(&worker_config)
     }
 
     /// Stop and remove a configuration.

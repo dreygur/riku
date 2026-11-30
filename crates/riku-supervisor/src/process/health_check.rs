@@ -1,19 +1,39 @@
 //! Health check and process monitoring for the ProcessManager.
 
-use anyhow::Result;
 use std::cell::OnceCell;
+use std::time::{Duration, Instant};
 
 use crate::config::HealthCheck;
 use crate::stats::{HealthStatus, ProcessTable};
 
-use super::ProcessManager;
+use super::{ProcessManager, SpawnedProcess};
+
+/// How long a worker must stay up since its last restart before its
+/// restart count goes back to 0, so rare crashes spread over weeks never
+/// add up to `max_restarts`.
+const STABLE_UPTIME: Duration = Duration::from_secs(10 * 60);
+
+/// Takes `now` so tests never need an `Instant` in the past, which does
+/// not exist on a machine booted less than `STABLE_UPTIME` ago.
+fn forgive_if_stable(process: &mut SpawnedProcess, process_id: &str, now: Instant) {
+    if process.restart_count == 0 || now.duration_since(process.last_restart) < STABLE_UPTIME {
+        return;
+    }
+    tracing::info!(
+        "Process {} stable for {:?}, restart count reset from {}",
+        process_id,
+        STABLE_UPTIME,
+        process.restart_count
+    );
+    process.restart_count = 0;
+}
 
 impl ProcessManager {
     /// Check the status of all managed processes, perform health checks, and restart crashed ones.
-    pub fn check_processes(&mut self) -> Result<()> {
+    pub fn check_processes(&mut self) {
         let (mut to_restart, health_checks) = self.scan_process_status();
         self.run_health_checks(health_checks, &mut to_restart);
-        self.restart_or_remove_processes(to_restart)
+        self.restart_or_remove_processes(to_restart);
     }
 
     /// First pass: walk every managed process, update its running/crashed
@@ -92,6 +112,8 @@ impl ProcessManager {
 
             // Process is running - update stats
             self.stats.mark_running(process_id, process.pid_as_u32());
+
+            forgive_if_stable(process, process_id, Instant::now());
 
             let pid = process.pid_as_u32();
             let usage =
