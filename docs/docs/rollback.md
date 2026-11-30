@@ -9,8 +9,11 @@ previous release without re-pushing or restoring from a backup.
 riku rollback myapp
 ```
 
-With no options, Riku rolls the app back to the release immediately before the
-current one.
+With no options, Riku rolls the app back to the release the current one
+replaced. A rollback is itself recorded as a release, and running
+`riku rollback` again keeps going back: with releases A, B and C, the first
+rollback lands on B and the second on A, not back on C. Deploying a SHA that
+is already in the history counts the same way, as a return to that release.
 
 ## Roll back to a specific release
 

@@ -12,6 +12,8 @@ riku's own per app settings (domains, HTTPS, static files, worker timeouts, limi
 riku config set myapp KEY=value ANOTHER_KEY=value2
 ```
 
+Each value is written to the ENV file as you give it, after your shell has removed its own quoting, and read back with the file rules below. So `riku config set myapp GREETING="'hi'"` stores `GREETING='hi'`, which reads as `hi`, and a `$` in a value that reaches riku unquoted is interpolated. `config set` and `config unset` change only the lines of the keys they name; the rest of the file stays as it was.
+
 ### Using ENV File
 
 Edit `~/.riku/envs/<app>/ENV` directly:
@@ -21,6 +23,17 @@ DATABASE_URL=postgres://localhost/mydb
 SECRET_KEY=supersecret
 DEBUG=false
 ```
+
+The file follows the basics of dotenv:
+
+- A line whose first non blank character is `#` is a comment. Blank lines are skipped.
+- An `export ` before the key is ignored, so `export PORT=5000` sets `PORT`.
+- The value is trimmed, then one pair of matching outer quotes is removed: `GREETING="hello world"` gives `hello world`. Quotes that do not match, such as `"abc'`, are kept as written.
+- A single quoted value is taken literally: `PASSWORD='pa$$word'` keeps its `$`. Bare and double quoted values are interpolated (see below).
+- There are no escape sequences, and a value cannot span lines.
+- Any other line without `=` is an error that stops the deploy.
+
+riku adds and removes its own routing keys in this file on deploy. It edits only those lines and leaves the rest of the file, comments and order included, as you wrote it.
 
 ### Variable Interpolation
 
@@ -361,15 +374,15 @@ Shows the actual configuration being used by the supervisor.
 
 ### Interpolation Not Working
 
-Ensure you're using `$VAR` syntax, not `${VAR}`:
+Both `$VAR` and `${VAR}` work in bare and double quoted values. A single quoted value is never interpolated, and a variable is only seen once a line above it sets it. Here `API_URL` becomes `https://example.com/api` and `RAW` stays `$BASE_URL/api`:
 
 ```bash
-# Correct
-API_URL=$BASE_URL/api
-
-# May not work
+BASE_URL=https://example.com
 API_URL=${BASE_URL}/api
+RAW='$BASE_URL/api'
 ```
+
+A `#` after a value is part of the value, not a comment.
 
 ### Nginx Config Not Updated
 

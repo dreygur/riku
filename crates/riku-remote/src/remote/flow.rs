@@ -8,6 +8,7 @@ use clap::ArgMatches;
 use riku_args::app_hint::apply_app_hint;
 
 use crate::client_plugins::try_execute_client_plugin;
+use crate::plugin_author::Program;
 use crate::routing::{build_plugin_args, get_plugin_command};
 
 use super::dashboard::{check_remote_flags, run_remote};
@@ -23,7 +24,24 @@ pub enum Outcome {
     Local(Commands),
 }
 
-fn run_client_plugin(command: &Commands, target: &Target) -> Result<bool> {
+/// Whether a client plugin may stand in for a command on `target`.
+///
+/// `riku` with a local target runs server code on this machine: as the ssh
+/// forced command, or in a shell on the server. There `~/.riku` is the server
+/// root, which any app running as the deploy user can write, so a plugin
+/// found there could capture the command's arguments, secrets included.
+/// `rk` never runs on a server, so its local commands still use plugins.
+fn client_plugin_allowed(program: Program, target: &Target) -> bool {
+    match target {
+        Target::Remote { .. } => true,
+        Target::Local => program == Program::Rk,
+    }
+}
+
+fn run_client_plugin(command: &Commands, target: &Target, program: Program) -> Result<bool> {
+    if !client_plugin_allowed(program, target) {
+        return Ok(false);
+    }
     let name = match get_plugin_command(command) {
         Some(name) => name,
         None => return Ok(false),
@@ -62,13 +80,15 @@ fn on_server(
 /// exits the process with the remote exit code.
 ///
 /// `argv` is the full process argv, program name included. `program` is the
-/// binary name used in messages that show a command to run.
+/// binary running, named in messages that show a command to run. It also
+/// decides whether a local command may run a client plugin, see
+/// [`client_plugin_allowed`].
 pub fn run_or_forward(
     argv: &[String],
     matches: &ArgMatches,
     args: Cli,
     target: &Target,
-    program: &str,
+    program: Program,
 ) -> Result<Outcome> {
     let Cli {
         mut command,
@@ -84,7 +104,7 @@ pub fn run_or_forward(
     };
     let hint_used = apply_app_hint(&mut command, hint);
 
-    match run_client_plugin(&command, target) {
+    match run_client_plugin(&command, target, program) {
         Ok(true) => return Ok(Outcome::Done),
         Ok(false) => {}
         Err(e) => return Err(e),
@@ -92,7 +112,15 @@ pub fn run_or_forward(
     match target {
         Target::Remote { server, source, .. } => {
             let sent_hint = if hint_used { hint } else { None };
-            on_server(argv, matches, &command, server, *source, sent_hint, program)
+            on_server(
+                argv,
+                matches,
+                &command,
+                server,
+                *source,
+                sent_hint,
+                program.name(),
+            )
         }
         Target::Local => Ok(Outcome::Local(command)),
     }

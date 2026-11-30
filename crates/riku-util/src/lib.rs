@@ -22,6 +22,7 @@ pub mod deploy_logger;
 pub mod display;
 pub mod domain;
 pub mod env;
+pub mod env_edit;
 pub mod file_names;
 pub mod flag;
 pub mod fs;
@@ -46,7 +47,7 @@ pub mod write_dir;
 
 // Re-export items used via `crate::util::*` call-sites.
 pub use display::{print_table, print_table_with_title};
-pub use env::{parse_settings, write_config};
+pub use env::parse_settings;
 pub use fs::{
     copy_dir_recursive, count_files, create_private_dir, restrict_to_owner, write_atomic,
     write_private,

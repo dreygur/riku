@@ -79,7 +79,7 @@
  * @property {string} [riku_version]
  */
 
-/** @typedef {{ ts: number, sha: string }} Release */
+/** @typedef {{ ts: number, sha: string, rollback_target?: boolean }} Release */
 
 /**
  * One rendered app card and what it last showed.

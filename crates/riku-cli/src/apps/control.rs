@@ -1,5 +1,4 @@
 use anyhow::Result;
-use std::collections::HashMap;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
@@ -7,8 +6,9 @@ use super::control_target::{control_target, whole_procfile_app, ControlTarget};
 
 use crate::config::RikuPaths;
 use crate::supervisor::Supervisor;
+use crate::util::env::parse_resolved_settings;
 use crate::util::resource_limits::ResourceLimits;
-use crate::util::{display, parse_settings, require_app};
+use crate::util::{display, require_app};
 
 /// Run a command in the app context with LIVE_ENV loaded, under the server
 /// resource limits with the app's own `RIKU_MAX_*` values put over them.
@@ -20,10 +20,10 @@ pub fn cmd_run(paths: &RikuPaths, app: &str, cmd: &[String]) -> Result<()> {
     };
 
     let config_file = paths.env_root.join(&app).join("LIVE_ENV");
-    let mut env = HashMap::new();
-    if let Err(e) = parse_settings(&config_file, &mut env) {
-        return Err(e);
-    }
+    let env = match parse_resolved_settings(&config_file) {
+        Ok(env) => env,
+        Err(e) => return Err(e),
+    };
 
     let app_dir = paths.app_root.join(&app);
 

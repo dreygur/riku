@@ -15,7 +15,7 @@ use anyhow::{anyhow, Result};
 
 use crate::util::display;
 use discovery::get_client_plugin_path;
-use execute::{execute_plugin, is_executable};
+use execute::{check_trusted, execute_plugin, is_executable};
 
 /// Check for and execute a client plugin if it exists.
 ///
@@ -47,6 +47,9 @@ pub fn try_execute_client_plugin(command: &str, args: &[String]) -> Result<bool>
             command,
             plugin_path.display()
         ));
+    }
+    if let Err(e) = check_trusted(&plugin_path, nix::unistd::geteuid().as_raw()) {
+        return Err(e);
     }
 
     match execute_plugin(&plugin_path, args) {

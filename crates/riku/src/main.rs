@@ -7,14 +7,13 @@ use clap::{ArgMatches, FromArgMatches};
 
 use riku::cli::address::ServerName;
 use riku::cli::parse::{command_names, parse_with_help};
+use riku::cli::plugin_author::Program;
 use riku::cli::remote::flow::{run_or_forward, Outcome};
 use riku::cli::remote::route;
 use riku::cli::remote::target::Selection;
 use riku::cli::{Cli, Commands};
 use riku::config::RikuPaths;
 use riku::{cli, dashboard};
-
-const PROGRAM: &str = "riku";
 
 /// Commands that run as services, whose INFO logs are their journal.
 const DAEMONS: [&str; 3] = ["supervisor", "router-helper", "dashboard"];
@@ -91,7 +90,7 @@ fn run() -> Result<()> {
         Ok(target) => target,
         Err(e) => return Err(e),
     };
-    let command = match run_or_forward(&argv, &matches, args, &target, PROGRAM) {
+    let command = match run_or_forward(&argv, &matches, args, &target, Program::Riku) {
         Ok(Outcome::Done) => return Ok(()),
         Ok(Outcome::Local(command)) => command,
         Err(e) => return Err(e),

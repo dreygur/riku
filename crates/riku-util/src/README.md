@@ -21,7 +21,7 @@ Component package located at `crates/riku-util/src`.
 - `parse_domains` [domain.rs:parse_domains] (fn)
 - `expandvars` [env.rs:expandvars] (fn)
 - `parse_settings` [env.rs:parse_settings] (fn)
-- `write_config` [env.rs:write_config] (fn)
+- `edit_settings` [env_edit.rs:edit_settings] (fn)
 - `is_on` [flag.rs:is_on] (fn)
 - `https_only` [flag.rs:https_only] (fn)
 - `https_only_warning` [flag.rs:https_only_warning] (fn)

@@ -64,9 +64,9 @@ service included: its name, its image (the reference of a pulled image,
 `built` for one riku built, the full value in the tooltip), and its
 stepper, Apply, Restart, Stop and Logs. The service's copies are listed
 indented under it. Below the table sit the release picker, Roll back and
-Stop app. The release picker preselects the previous release, the one
-Roll back goes to; the current release is listed first and cannot be
-picked.
+Stop app. The release picker preselects the release `riku rollback`
+with no `--to` would deploy, and nothing when there is none; the current
+release is listed first and cannot be picked.
 
 ### Options
 

@@ -33,6 +33,7 @@ pub(crate) mod app_routing;
 mod backends;
 mod caddy;
 mod check;
+mod domain_claim;
 mod fallback;
 mod fallback_tls;
 mod helper_client;

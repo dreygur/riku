@@ -189,7 +189,8 @@ fn restore_scaling(
 }
 
 /// Roll an app back to a previous release by redeploying a prior commit. With
-/// no `to`, targets the most recent release before the current one.
+/// no `to`, targets the release the current one replaced, so repeated
+/// rollbacks walk back through history (see `ReleaseLog::previous`).
 pub fn rollback(app: &str, paths: &RikuPaths, to: Option<&str>) -> Result<()> {
     let target = match to {
         Some(sha) => sha.to_string(),
