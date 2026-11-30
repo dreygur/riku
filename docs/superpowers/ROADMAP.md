@@ -15,6 +15,17 @@ Project status (owner, 2026-11-14): done at v0.1.9. No work is planned;
 start anything new only on the owner's request. The Next.js dashboard,
 the framework design and phase 4 were never started.
 
+Review batch (2026-11-30): branch `fix/review-batch`, local, not pushed.
+Supervisor resilience (a bad config, a failed respawn, restart count
+decay, health checks only with a PORT, no second stop of a reaped pid),
+contrib unit removed, staging agent keys limited to riku.toml
+`[agent] staging_keys`, dashboard and control token fixes. Waiting on
+the owner's go to push and open the PR. Open from the review, not
+fixed: canary probe can hit the old process, slow probes and stops
+block the main loop, scale and stop skip the deploy lock, restore does
+not check link targets, plugin signatures cover only the entry file,
+static sites serve dotfiles, no Host check on health reads.
+
 Goal for 0.1.4 ("somewhat complete"): reached and released as v0.1.4 on
 2026-11-13 (small boards, nginx certificate fixes, `riku certs`, node
 `RIKU_NODE_VERSION` check, no `your-server` placeholders, release workflow
