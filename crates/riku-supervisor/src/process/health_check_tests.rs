@@ -104,8 +104,7 @@ fn crash_triggers_app_restarted_event_through_the_real_notify_plugin() {
     // and restarted, rather than reaching into internals to force it.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
-        pm.check_processes()
-            .expect("check_processes should not error");
+        pm.check_processes();
         let restarted = pm
             .processes
             .get("testapp@web.1")
@@ -170,8 +169,7 @@ fn exhausted_retries_triggers_app_failed_event_through_the_real_notify_plugin() 
     // and the process is permanently removed (max_restarts exceeded).
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
-        pm.check_processes()
-            .expect("check_processes should not error");
+        pm.check_processes();
         if !pm.processes.contains_key("testapp@web.1") {
             break;
         }

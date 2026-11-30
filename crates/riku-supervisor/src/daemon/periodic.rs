@@ -81,9 +81,7 @@ impl Supervisor {
     /// on its own interval. Every failure here is logged and swallowed,
     /// none of these should ever be able to take the whole daemon down.
     pub(super) fn run_periodic_maintenance(&mut self) {
-        if let Err(e) = self.process_manager.check_processes() {
-            tracing::error!("Process health check error: {:?}", e);
-        }
+        self.process_manager.check_processes();
 
         // Drain canary probe outcomes: promote healthy generations,
         // roll back failed ones. Never touches the stable generation

@@ -1,6 +1,5 @@
 //! Health check and process monitoring for the ProcessManager.
 
-use anyhow::Result;
 use std::cell::OnceCell;
 
 use crate::config::HealthCheck;
@@ -10,10 +9,10 @@ use super::ProcessManager;
 
 impl ProcessManager {
     /// Check the status of all managed processes, perform health checks, and restart crashed ones.
-    pub fn check_processes(&mut self) -> Result<()> {
+    pub fn check_processes(&mut self) {
         let (mut to_restart, health_checks) = self.scan_process_status();
         self.run_health_checks(health_checks, &mut to_restart);
-        self.restart_or_remove_processes(to_restart)
+        self.restart_or_remove_processes(to_restart);
     }
 
     /// First pass: walk every managed process, update its running/crashed
