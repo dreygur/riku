@@ -4,6 +4,7 @@ use super::ProcessManager;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::time::Duration;
 use tempfile::TempDir;
 
 /// Crash events for the riku tree under `home`, with the notify plugin
@@ -144,33 +145,31 @@ fn worker_up_for_ten_minutes_starts_its_restart_count_over() {
     let tmp = TempDir::new().unwrap();
     let log = tmp.path().join("test.log");
     let dir = tmp.path().to_str().unwrap();
-    let stable = minimal_config("sleep 60", dir, log.to_str().unwrap());
-    let mut fresh = minimal_config("sleep 60", dir, log.to_str().unwrap());
-    fresh.worker.app = "fresh".to_string();
-
+    let config = minimal_config("sleep 60", dir, log.to_str().unwrap());
     let mut pm = ProcessManager::new().unwrap();
-    pm.spawn_process(&stable).unwrap();
-    pm.spawn_process(&fresh).unwrap();
-    let eleven_minutes_ago = std::time::Instant::now()
-        .checked_sub(std::time::Duration::from_secs(11 * 60))
-        .unwrap();
-    let stable_process = pm.processes.get_mut("testapp@web.1").unwrap();
-    stable_process.restart_count = 2;
-    stable_process.last_restart = eleven_minutes_ago;
-    pm.processes.get_mut("fresh@web.1").unwrap().restart_count = 2;
+    pm.spawn_process(&config).unwrap();
+    let process = pm.processes.get_mut("testapp@web.1").unwrap();
+    process.restart_count = 2;
+    let restarted = process.last_restart;
 
-    pm.check_processes();
-
-    let count_of = |id: &str| pm.processes.get(id).map(|p| p.restart_count);
-    assert_eq!(
-        count_of("testapp@web.1"),
-        Some(0),
-        "a worker up longer than the stable window must have its restarts forgiven"
+    super::forgive_if_stable(
+        process,
+        "testapp@web.1",
+        restarted + Duration::from_secs(60),
     );
     assert_eq!(
-        count_of("fresh@web.1"),
-        Some(2),
-        "a worker restarted just now must keep its restart count"
+        process.restart_count, 2,
+        "a worker restarted a minute ago must keep its restart count"
+    );
+
+    super::forgive_if_stable(
+        process,
+        "testapp@web.1",
+        restarted + Duration::from_secs(11 * 60),
+    );
+    assert_eq!(
+        process.restart_count, 0,
+        "a worker up longer than the stable window must have its restarts forgiven"
     );
     pm.stop_all_processes().unwrap();
 }
