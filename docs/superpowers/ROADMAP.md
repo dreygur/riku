@@ -11,7 +11,7 @@ differ: bug fixes go failing test, fix, commit with no plan; features get a
 half page design in chat that the owner approves, EGM only on request; the
 full suite and one review run once per batch; one PR per batch.
 
-Project status (owner, 2026-11-14): done at v0.1.9. No work is planned;
+Project status (2026-11-30): released v0.1.10. No work is planned;
 start anything new only on the owner's request. The Next.js dashboard,
 the framework design and phase 4 were never started.
 
@@ -19,8 +19,7 @@ Review batch 1 (2026-11-30): merged as PR #121. Supervisor resilience,
 contrib unit removed, staging agent keys limited to riku.toml
 `[agent] staging_keys`, dashboard and control token fixes.
 
-Review batch 2 (2026-11-30): branch `fix/review-batch-2`, PR #122 open.
-Rollback reads
+Review batch 2 (2026-11-30): merged as PR #122. Rollback reads
 the release log as a stack (dashboard preselects the same target),
 backups 0600, failed submodule update fails the deploy, SCALING and
 release log written atomically, ENV edited line by line and read with
@@ -107,6 +106,14 @@ proven by the tag).
     issue), a missing acme.sh is named and not recorded as a failure, and
     `riku doctor` checks for acme.sh. Both routers, path mode on 8080 and
     public HTTPS were checked on the server.
+- Release 0.1.10 (#123, 23bc9e5, 2026-11-30): review batches 1 and 2,
+  advisory bumps for `url` and `curve25519-dalek`. Tested on the test
+  server from a local amd64 build (rc tags do not work: release.yml
+  requires the tag to match the workspace version exactly): three
+  deploys and three rollbacks (C, B, A, then "no previous release"),
+  `config set` quoting and expansion, an exported riku setting refused,
+  restart, destroy, doctor 23 ok. Not checked there: domain claims (the
+  test app had no route).
 - cgroup v2 delegation fix on `fix/cgroup-delegation` (2026-11-12): riku
   units say `Delegate=yes`, the supervisor takes over its own cgroup from
   `/proc/self/cgroup` instead of `/sys/fs/cgroup/riku/apps`. Not merged,
