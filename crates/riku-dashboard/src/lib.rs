@@ -85,9 +85,11 @@ pub fn run(paths: &RikuPaths, bind: &str, token: Option<String>) -> Result<()> {
 }
 
 /// The API token: the `--token` flag, else `RIKU_DASHBOARD_TOKEN`. A blank
-/// token is no token, so neither the bind check nor the API accepts it.
+/// token is no token, so neither the bind check nor the API accepts it, and
+/// a blank flag never hides a real env token.
 fn resolve_token(flag: Option<String>, env: Option<String>) -> Option<String> {
-    flag.or(env).filter(|token| !token.trim().is_empty())
+    let nonblank = |token: &String| !token.trim().is_empty();
+    flag.filter(nonblank).or_else(|| env.filter(nonblank))
 }
 
 /// Refuses to expose the API beyond loopback without a token.

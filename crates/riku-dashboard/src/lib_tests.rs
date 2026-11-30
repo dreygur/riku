@@ -24,3 +24,10 @@ fn non_loopback_bind_with_an_empty_token_is_refused() {
         "non-loopback bind allowed with a blank token"
     );
 }
+
+#[test]
+fn blank_token_flag_falls_back_to_the_env_token() {
+    let token = resolve_token(Some(String::new()), Some("s3cret".to_string()));
+
+    assert_eq!(token.as_deref(), Some("s3cret"));
+}
