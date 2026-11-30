@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use crate::config::settings::RoutingSettings;
+use crate::config::settings::{FallbackPattern, RoutingSettings};
 use crate::router::app_routing::resolve;
 use crate::router::routing_state::RoutingState;
 
@@ -23,6 +23,51 @@ fn refuses_a_domain_another_app_serves() {
         state.entry("b").is_none(),
         "a refused claim must record nothing for b"
     );
+}
+
+#[test]
+fn a_refused_claim_names_the_routing_state_entry_to_fix_by_hand() {
+    let mut state = RoutingState::default();
+    deploy(&mut state, "gone", "shop.example.com").unwrap();
+
+    let err = deploy(&mut state, "b", "shop.example.com")
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        err.contains("routing/state.toml") && err.contains("[apps.gone]"),
+        "{err}"
+    );
+}
+
+#[test]
+fn another_apps_claim_on_the_fallback_domain_skips_the_fallback() {
+    let settings = RoutingSettings {
+        fallback_domain: Some(FallbackPattern::try_from("{app}.apps.example").unwrap()),
+        present: true,
+        ..RoutingSettings::default()
+    };
+    let mut state = RoutingState::default();
+    deploy(&mut state, "a", "b.apps.example").unwrap();
+
+    let routed = resolve(
+        "b",
+        &HashMap::new(),
+        &settings,
+        &mut state,
+        &BTreeSet::new(),
+        false,
+    )
+    .unwrap();
+
+    assert!(routed.domains.is_empty(), "domains: {:?}", routed.domains);
+    assert!(!routed.fallback);
+    let why = routed.fallback_skipped.unwrap_or_default();
+    assert!(
+        why.contains("b.apps.example") && why.contains("'a'"),
+        "{why}"
+    );
+    assert_eq!(state.entry("a").unwrap().domains, ["b.apps.example"]);
 }
 
 #[test]

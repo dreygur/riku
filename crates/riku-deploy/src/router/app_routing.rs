@@ -20,7 +20,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use anyhow::{anyhow, Result};
 
 use crate::config::settings::RoutingSettings;
-use crate::router::domain_claim::refuse_claimed;
+use crate::router::domain_claim::{claimed, refuse_claimed};
 use crate::router::port_rules::{check_port, pick_port};
 use crate::router::routing_state::{Entry, RoutingState};
 use crate::util::outbound_ip::public_v4;
@@ -141,6 +141,21 @@ fn fallback_domain(app: &str, settings: &RoutingSettings) -> Result<String, Opti
     }
 }
 
+/// Turns the fallback off when another app already serves its name, so a
+/// name some app put in its own RIKU_DOMAINS cannot break this app's deploy.
+fn skip_claimed_fallback(app: &str, routing: &mut AppRouting, state: &RoutingState) {
+    let why = match claimed(app, &routing.domains, state) {
+        Some((domain, owner)) => {
+            format!("{domain} is already served by app '{owner}'")
+        }
+        None => return,
+    };
+    routing.domains.clear();
+    routing.fallback = false;
+    routing.fallback_private_ip = None;
+    routing.fallback_skipped = Some(why);
+}
+
 #[allow(clippy::question_mark)]
 fn port_for(
     app: &str,
@@ -220,7 +235,9 @@ pub fn resolve(
             Err(why) => routing.fallback_skipped = why,
         }
     }
-    if let Err(e) = refuse_claimed(app, &routing.domains, state) {
+    if routing.fallback {
+        skip_claimed_fallback(app, &mut routing, state);
+    } else if let Err(e) = refuse_claimed(app, &routing.domains, state) {
         return Err(e);
     }
     let serves_a_port = !env.contains_key(WSGI_KEY) && !serves_static_site(env);
