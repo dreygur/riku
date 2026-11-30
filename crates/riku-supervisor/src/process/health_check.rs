@@ -1,11 +1,17 @@
 //! Health check and process monitoring for the ProcessManager.
 
 use std::cell::OnceCell;
+use std::time::Duration;
 
 use crate::config::HealthCheck;
 use crate::stats::{HealthStatus, ProcessTable};
 
 use super::ProcessManager;
+
+/// How long a worker must stay up since its last restart before its
+/// restart count goes back to 0, so rare crashes spread over weeks never
+/// add up to `max_restarts`.
+const STABLE_UPTIME: Duration = Duration::from_secs(10 * 60);
 
 impl ProcessManager {
     /// Check the status of all managed processes, perform health checks, and restart crashed ones.
@@ -91,6 +97,16 @@ impl ProcessManager {
 
             // Process is running - update stats
             self.stats.mark_running(process_id, process.pid_as_u32());
+
+            if process.restart_count > 0 && process.last_restart.elapsed() >= STABLE_UPTIME {
+                tracing::info!(
+                    "Process {} stable for {:?}, restart count reset from {}",
+                    process_id,
+                    STABLE_UPTIME,
+                    process.restart_count
+                );
+                process.restart_count = 0;
+            }
 
             let pid = process.pid_as_u32();
             let usage =

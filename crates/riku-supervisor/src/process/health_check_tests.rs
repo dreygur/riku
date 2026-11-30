@@ -139,6 +139,42 @@ fn crash_triggers_app_restarted_event_through_the_real_notify_plugin() {
     assert!(request.contains("\"restart_count\":1"), "got: {request}");
 }
 
+#[test]
+fn worker_up_for_ten_minutes_starts_its_restart_count_over() {
+    let tmp = TempDir::new().unwrap();
+    let log = tmp.path().join("test.log");
+    let dir = tmp.path().to_str().unwrap();
+    let stable = minimal_config("sleep 60", dir, log.to_str().unwrap());
+    let mut fresh = minimal_config("sleep 60", dir, log.to_str().unwrap());
+    fresh.worker.app = "fresh".to_string();
+
+    let mut pm = ProcessManager::new().unwrap();
+    pm.spawn_process(&stable).unwrap();
+    pm.spawn_process(&fresh).unwrap();
+    let eleven_minutes_ago = std::time::Instant::now()
+        .checked_sub(std::time::Duration::from_secs(11 * 60))
+        .unwrap();
+    let stable_process = pm.processes.get_mut("testapp@web.1").unwrap();
+    stable_process.restart_count = 2;
+    stable_process.last_restart = eleven_minutes_ago;
+    pm.processes.get_mut("fresh@web.1").unwrap().restart_count = 2;
+
+    pm.check_processes();
+
+    let count_of = |id: &str| pm.processes.get(id).map(|p| p.restart_count);
+    assert_eq!(
+        count_of("testapp@web.1"),
+        Some(0),
+        "a worker up longer than the stable window must have its restarts forgiven"
+    );
+    assert_eq!(
+        count_of("fresh@web.1"),
+        Some(2),
+        "a worker restarted just now must keep its restart count"
+    );
+    pm.stop_all_processes().unwrap();
+}
+
 /// A crash that exceeds `max_restarts` never reaches `restart_process()`,
 /// it goes straight to removal, so `app.failed` has its own emit site
 /// (`emit_app_failed`, called from the `__remove__` branch). Verify it
