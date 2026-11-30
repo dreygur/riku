@@ -31,7 +31,9 @@ pub(crate) fn restore_last_release(app: &str, paths: &RikuPaths) -> Result<Optio
     if let Err(e) = git_ops::git_reset(&checkout, &released) {
         return Err(e);
     }
-    git_ops::git_update_submodules(&checkout);
+    if let Err(e) = git_ops::git_update_submodules(&checkout) {
+        return Err(e);
+    }
     Ok(Some(released))
 }
 
