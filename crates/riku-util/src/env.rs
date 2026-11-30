@@ -157,11 +157,30 @@ pub fn parse_settings(
         Ok(content) => content,
         Err(e) => return Err(e),
     };
-    let lines = match assignments(filename, &content) {
+    let merged = match resolve(filename, &content, env.clone()) {
+        Ok(merged) => merged,
+        Err(e) => return Err(e),
+    };
+
+    *env = merged.clone();
+    Ok(merged)
+}
+
+/// [`parse_settings`] for ENV text already in memory, such as a planned
+/// change. `filename` only names the file in errors.
+pub fn parse_settings_text(filename: &Path, content: &str) -> Result<HashMap<String, String>> {
+    resolve(filename, content, HashMap::new())
+}
+
+fn resolve(
+    filename: &Path,
+    content: &str,
+    mut merged: HashMap<String, String>,
+) -> Result<HashMap<String, String>> {
+    let lines = match assignments(filename, content) {
         Ok(lines) => lines,
         Err(e) => return Err(e),
     };
-    let mut merged = env.clone();
     for (key, raw) in lines {
         let resolved = match Value::from(raw.trim()) {
             Value::Literal(text) => without_control_chars(text),
@@ -169,8 +188,6 @@ pub fn parse_settings(
         };
         merged.insert(key.to_string(), resolved);
     }
-
-    *env = merged.clone();
     Ok(merged)
 }
 
@@ -195,19 +212,6 @@ pub fn parse_resolved_settings(filename: &Path) -> Result<HashMap<String, String
             .collect()),
         Err(e) => Err(e),
     }
-}
-
-/// Write key=value config file atomically (temp file + fsync + rename), so a
-/// crash mid-write never leaves a truncated ENV file for the next reader.
-///
-/// An ENV file holds the app's secrets, so the file is `0600`. Callers
-/// create its directory with [`super::fs::create_private_dir`].
-pub fn write_config(filename: &Path, bag: &HashMap<String, String>, separator: &str) -> Result<()> {
-    let mut content = String::new();
-    for (k, v) in bag.iter() {
-        content.push_str(&format!("{}{}{}\n", k, separator, v));
-    }
-    super::fs::write_private(filename, content.as_bytes())
 }
 
 #[cfg(test)]
@@ -379,27 +383,5 @@ mod tests {
         let mut env = HashMap::new();
         let result = parse_settings(f.path(), &mut env).unwrap();
         assert_eq!(result.get("KEY").unwrap(), "helloworldtest");
-    }
-
-    #[test]
-    fn test_write_config_default_separator() {
-        let f = NamedTempFile::new().unwrap();
-        let mut bag = HashMap::new();
-        bag.insert("KEY1".into(), "val1".into());
-        bag.insert("KEY2".into(), "val2".into());
-        write_config(f.path(), &bag, "=").unwrap();
-        let content = std::fs::read_to_string(f.path()).unwrap();
-        assert!(content.contains("KEY1=val1\n"));
-        assert!(content.contains("KEY2=val2\n"));
-    }
-
-    #[test]
-    fn test_write_config_custom_separator() {
-        let f = NamedTempFile::new().unwrap();
-        let mut bag = HashMap::new();
-        bag.insert("KEY".into(), "val".into());
-        write_config(f.path(), &bag, ": ").unwrap();
-        let content = std::fs::read_to_string(f.path()).unwrap();
-        assert!(content.contains("KEY: val\n"));
     }
 }

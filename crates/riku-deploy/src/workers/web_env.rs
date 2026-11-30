@@ -12,7 +12,8 @@ use riku_container::types::CopyIndex;
 use super::ports::{free_loopback_port, pinned_port, unused_port};
 use super::socket::refuse_app_socket;
 use crate::config::RikuPaths;
-use crate::util::env_edit::{edit_settings, KeyEdit};
+use crate::env_setup::edit_env;
+use crate::util::env_edit::KeyEdit;
 
 const UWSGI_PROCESSES: &str = "4";
 const UWSGI_THREADS: &str = "4";
@@ -119,31 +120,18 @@ pub(crate) fn drop_route_keys(persisted: &mut HashMap<String, String>) -> bool {
     persisted.len() != before
 }
 
-/// Apply `edits` to the lines of the app's ENV file. Every other line,
-/// comments and unexpanded `$VAR` references included, stays as written.
-fn edit_app_env(app: &str, paths: &RikuPaths, edits: &[KeyEdit]) -> Result<()> {
-    let env_dir = paths.env_root.join(app);
-    if let Err(e) = crate::util::create_private_dir(&env_dir) {
-        return Err(e);
-    }
-    match edit_settings(&env_dir.join("ENV"), edits) {
-        Ok(_) => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
 /// Set the app ENV file's routing keys for `kind`, on every deploy, so the
 /// template the router picks follows the kind the Procfile has now. The
 /// addresses are not persisted, see `route_edits`.
 fn persist_route_env(app: &str, kind: &str, paths: &RikuPaths) -> Result<()> {
-    edit_app_env(app, paths, &route_edits(kind))
+    edit_env(app, paths, &route_edits(kind))
 }
 
 /// Remove the routing keys from the app's ENV file. A deploy with no web
 /// facing kind calls this, so a port map left by an old `web:` line cannot
 /// win over `RIKU_NGINX_STATIC` or proxy to a port nothing of the app uses.
 pub(crate) fn clear_route_env(app: &str, paths: &RikuPaths) -> Result<()> {
-    edit_app_env(app, paths, &ROUTE_KEYS.map(KeyEdit::Remove))
+    edit_env(app, paths, &ROUTE_KEYS.map(KeyEdit::Remove))
 }
 
 /// Build the environment map for a single worker instance.

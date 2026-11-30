@@ -12,6 +12,8 @@ riku's own per app settings (domains, HTTPS, static files, worker timeouts, limi
 riku config set myapp KEY=value ANOTHER_KEY=value2
 ```
 
+Each value is written to the ENV file as you give it, after your shell has removed its own quoting, and read back with the file rules below. So `riku config set myapp GREETING="'hi'"` stores `GREETING='hi'`, which reads as `hi`, and a `$` in a value that reaches riku unquoted is interpolated. `config set` and `config unset` change only the lines of the keys they name; the rest of the file stays as it was.
+
 ### Using ENV File
 
 Edit `~/.riku/envs/<app>/ENV` directly:
@@ -372,15 +374,15 @@ Shows the actual configuration being used by the supervisor.
 
 ### Interpolation Not Working
 
-Ensure you're using `$VAR` syntax, not `${VAR}`:
+Both `$VAR` and `${VAR}` work in bare and double quoted values. A single quoted value is never interpolated, and a variable is only seen once a line above it sets it. Here `API_URL` becomes `https://example.com/api` and `RAW` stays `$BASE_URL/api`:
 
 ```bash
-# Correct
-API_URL=$BASE_URL/api
-
-# May not work
+BASE_URL=https://example.com
 API_URL=${BASE_URL}/api
+RAW='$BASE_URL/api'
 ```
+
+A `#` after a value is part of the value, not a comment.
 
 ### Nginx Config Not Updated
 

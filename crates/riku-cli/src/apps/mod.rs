@@ -5,6 +5,7 @@
 //! - `create`: app creation
 //! - `info`: app details
 //! - `config`: environment variable management
+//! - `env_change`: a planned ENV change, written key by key
 //! - `deploy`: redeploy, or deploy from a local path
 //! - `process`: process scaling and status (ps commands)
 //! - `logs`: log tailing
@@ -26,6 +27,7 @@ mod destroy_engine;
 mod destroy_files;
 pub mod dump_state;
 mod embedded_plugins;
+pub mod env_change;
 pub mod hot_reload;
 pub mod info;
 pub mod install_plugins;
@@ -52,6 +54,7 @@ pub use create::cmd_apps_create;
 pub use deploy::cmd_deploy;
 pub use destroy::{cmd_destroy, DestroyMode};
 pub use dump_state::{cmd_dump_state, state_json};
+pub use env_change::EnvChange;
 pub use hot_reload::cmd_hot_reload;
 pub use info::cmd_apps_info;
 pub use install_plugins::cmd_install_plugins;

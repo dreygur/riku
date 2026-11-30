@@ -5,6 +5,7 @@ use anyhow::Result;
 use std::collections::HashMap;
 use std::fs;
 
+use super::env_change::EnvChange;
 use crate::config::app_settings::keys;
 use crate::config::RikuPaths;
 use crate::util::{display, parse_settings, require_app};
@@ -53,17 +54,17 @@ pub fn cmd_config_get(paths: &RikuPaths, app: &str, key: &str) -> Result<()> {
     Ok(())
 }
 
-/// Write `env` as the app's ENV, print `◇  <label>  <keys>`, then redeploy.
-/// Only key names are printed: values are often secrets, and this output
-/// reaches terminals, CI logs and agent transcripts.
+/// Write `change` to the app's ENV, print `◇  <label>  <keys>`, then
+/// redeploy. Only key names are printed: values are often secrets, and this
+/// output reaches terminals, CI logs and agent transcripts.
 fn write_and_redeploy(
     paths: &RikuPaths,
     app: &str,
-    env: &HashMap<String, String>,
+    change: &EnvChange,
     label: &str,
     keys: &[&str],
 ) -> Result<()> {
-    if let Err(e) = crate::deploy::env_setup::write_env(app, paths, env) {
+    if let Err(e) = change.apply(paths, app) {
         return Err(e);
     }
     display::step_done(label, &keys.join(", "));
@@ -84,30 +85,22 @@ pub fn cmd_config_set(paths: &RikuPaths, app: &str, settings: &[String]) -> Resu
         Ok(app) => app,
         Err(e) => return Err(e),
     };
-    let env = match config_after_set(paths, &app, settings) {
-        Ok(env) => env,
+    let change = match config_after_set(paths, &app, settings) {
+        Ok(change) => change,
         Err(e) => return Err(e),
     };
-    write_and_redeploy(paths, &app, &env, "Set", &set_keys(settings))
+    write_and_redeploy(paths, &app, &change, "Set", &set_keys(settings))
 }
 
-/// The app's ENV with `settings` applied, without writing it or printing
-/// anything (the agent path calls it before asking for confirmation). Each
-/// argument is one `KEY=VALUE` pair taken as is, so a value may hold spaces;
-/// the caller's shell or the ssh split already removed any quoting. Refuses
-/// riku settings, malformed pairs and newlines. `app` must already be
-/// validated.
-pub fn config_after_set(
-    paths: &RikuPaths,
-    app: &str,
-    settings: &[String],
-) -> Result<HashMap<String, String>> {
-    let config_file = paths.env_root.join(app).join("ENV");
-    let mut env = HashMap::new();
-    if let Err(e) = parse_settings(&config_file, &mut env) {
-        return Err(e);
-    }
-
+/// The change that applies `settings` to the app's ENV, without writing it
+/// or printing anything (the agent path calls it before asking for
+/// confirmation). Each argument is one `KEY=VALUE` pair taken as is, so a
+/// value may hold spaces; the caller's shell or the ssh split already
+/// removed any quoting. The value is stored as given and read back with the
+/// ENV file's dotenv rules, so `KEY='x'` reads as `x`. Refuses riku
+/// settings, malformed pairs and newlines. `app` must already be validated.
+pub fn config_after_set(paths: &RikuPaths, app: &str, settings: &[String]) -> Result<EnvChange> {
+    let mut sets: Vec<(String, String)> = Vec::new();
     for s in settings {
         if let Some(eq_pos) = s.find('=') {
             let k = s[..eq_pos].trim().to_string();
@@ -124,12 +117,13 @@ pub fn config_after_set(
                 );
             }
 
-            env.insert(k, v);
+            sets.retain(|(key, _)| *key != k);
+            sets.push((k, v));
         } else {
             anyhow::bail!("malformed setting '{}': expected KEY=VALUE", s);
         }
     }
-    Ok(env)
+    EnvChange::plan(paths, app, sets, Vec::new())
 }
 
 /// Unset config values, write config, trigger deploy.
@@ -138,31 +132,18 @@ pub fn cmd_config_unset(paths: &RikuPaths, app: &str, keys: &[String]) -> Result
         Ok(app) => app,
         Err(e) => return Err(e),
     };
-    let env = match config_after_unset(paths, &app, keys) {
-        Ok(env) => env,
+    let change = match config_after_unset(paths, &app, keys) {
+        Ok(change) => change,
         Err(e) => return Err(e),
     };
     let names: Vec<&str> = keys.iter().map(String::as_str).collect();
-    write_and_redeploy(paths, &app, &env, "Unset", &names)
+    write_and_redeploy(paths, &app, &change, "Unset", &names)
 }
 
-/// The app's ENV without `keys`, without writing it or printing anything.
-/// `app` must already be validated.
-pub fn config_after_unset(
-    paths: &RikuPaths,
-    app: &str,
-    keys: &[String],
-) -> Result<HashMap<String, String>> {
-    let config_file = paths.env_root.join(app).join("ENV");
-    let mut env = HashMap::new();
-    if let Err(e) = parse_settings(&config_file, &mut env) {
-        return Err(e);
-    }
-
-    for key in keys {
-        env.remove(key);
-    }
-    Ok(env)
+/// The change that removes `keys` from the app's ENV, without writing it or
+/// printing anything. `app` must already be validated.
+pub fn config_after_unset(paths: &RikuPaths, app: &str, keys: &[String]) -> Result<EnvChange> {
+    EnvChange::plan(paths, app, Vec::new(), keys.to_vec())
 }
 
 /// Show live running configuration (LIVE_ENV file).

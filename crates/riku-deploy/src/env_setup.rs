@@ -6,6 +6,7 @@ use std::fs;
 
 use crate::config::app_settings::keys::is_table_env_key;
 use crate::config::RikuPaths;
+use crate::util::env_edit::{edit_settings, KeyEdit};
 
 /// Whether an ENV line sets a riku settings key. riku reads settings only
 /// from riku.toml, so such a line must not reach `LIVE_ENV`, where
@@ -64,39 +65,24 @@ pub fn write_live_env(app: &str, paths: &RikuPaths, env: &HashMap<String, String
     Ok(())
 }
 
-/// Write updated environment variables to the app's ENV file, then trigger a redeploy.
-///
-/// This is the service-layer entry point for config changes. CLI commands must
-/// call this, or `write_env` then `redeploy` when they report the two steps
-/// apart, instead of wiring `write_config` + `do_deploy` themselves.
+/// Apply `edits` to the lines of the app's ENV file, private to the riku
+/// user. Every other line, comments, quoting and unexpanded `$VAR`
+/// references included, stays as the owner wrote it. Config changes call
+/// this, then [`redeploy`].
 #[allow(clippy::question_mark)]
-pub fn update_env_and_redeploy(
-    app: &str,
-    paths: &crate::config::RikuPaths,
-    env: &HashMap<String, String>,
-) -> Result<()> {
-    if let Err(e) = write_env(app, paths, env) {
-        return Err(e);
-    }
-    redeploy(app, paths)
-}
-
-/// Replaces the app's ENV file with `env`, private to the riku user.
-#[allow(clippy::question_mark)]
-pub fn write_env(
-    app: &str,
-    paths: &crate::config::RikuPaths,
-    env: &HashMap<String, String>,
-) -> Result<()> {
+pub fn edit_env(app: &str, paths: &RikuPaths, edits: &[KeyEdit]) -> Result<()> {
     let env_dir = paths.env_root.join(app);
     if let Err(e) = crate::util::create_private_dir(&env_dir) {
         return Err(e);
     }
-    crate::util::write_config(&env_dir.join("ENV"), env, "=")
+    match edit_settings(&env_dir.join("ENV"), edits) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Deploys the app again so it runs with its current ENV.
-pub fn redeploy(app: &str, paths: &crate::config::RikuPaths) -> Result<()> {
+pub fn redeploy(app: &str, paths: &RikuPaths) -> Result<()> {
     super::do_deploy(app, paths, &HashMap::new(), None)
 }
 

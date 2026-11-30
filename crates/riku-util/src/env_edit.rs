@@ -5,6 +5,9 @@
 //! its own keys there, so it edits the raw lines of those keys and leaves
 //! every other line byte for byte, instead of writing back a parsed map.
 
+// Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+#![allow(clippy::question_mark)]
+
 use anyhow::{anyhow, Result};
 use std::fs;
 use std::path::Path;
@@ -40,8 +43,8 @@ fn line_ending(line: &str) -> &str {
     &line[content.len()..]
 }
 
-/// `text` with `edits` applied.
-pub(crate) fn edited(text: &str, edits: &[KeyEdit]) -> String {
+/// `text` with `edits` applied, as [`edit_settings`] would write it.
+pub fn edited(text: &str, edits: &[KeyEdit]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut seen: Vec<&str> = Vec::new();
     for line in text.split_inclusive('\n') {
@@ -70,14 +73,22 @@ pub(crate) fn edited(text: &str, edits: &[KeyEdit]) -> String {
     out
 }
 
+/// The raw text of the ENV file at `filename`; a missing file is empty.
+pub fn read_settings_text(filename: &Path) -> Result<String> {
+    match fs::read_to_string(filename) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(anyhow!("failed to read {}: {e}", filename.display())),
+    }
+}
+
 /// Apply `edits` to the ENV file at `filename`, written `0600` through
 /// [`super::fs::write_private`] only when its text changes. A missing file
 /// reads as empty. Returns whether the file was written.
 pub fn edit_settings(filename: &Path, edits: &[KeyEdit]) -> Result<bool> {
-    let text = match fs::read_to_string(filename) {
+    let text = match read_settings_text(filename) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(anyhow!("failed to read {}: {e}", filename.display())),
+        Err(e) => return Err(e),
     };
     let changed = edited(&text, edits);
     if changed == text {
