@@ -30,6 +30,31 @@ pub fn expandvars(buffer: &str, env: &HashMap<String, String>, default: Option<&
         .to_string()
 }
 
+/// One line of an ENV file.
+pub(crate) enum SettingLine<'a> {
+    /// A blank line or a comment.
+    Skip,
+    /// `key=value`, the key trimmed and the value as written.
+    Assign { key: &'a str, value: &'a str },
+    /// A line with no `=`.
+    Malformed,
+}
+
+impl<'a> SettingLine<'a> {
+    pub(crate) fn read(line: &'a str) -> SettingLine<'a> {
+        if line.trim().is_empty() || line.starts_with('#') {
+            return SettingLine::Skip;
+        }
+        match line.split_once('=') {
+            Some((key, value)) => SettingLine::Assign {
+                key: key.trim(),
+                value,
+            },
+            None => SettingLine::Malformed,
+        }
+    }
+}
+
 /// Parse KEY=VALUE file with variable interpolation into `env`, skipping
 /// comments and blank lines, and return the merged map.
 ///
@@ -51,18 +76,17 @@ pub fn parse_settings(
     };
     let mut merged = env.clone();
     for (index, line) in content.lines().enumerate() {
-        if line.trim().is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some(eq_pos) = line.find('=') else {
-            return Err(anyhow!(
-                "{}:{}: malformed setting, expected KEY=VALUE",
-                filename.display(),
-                index + 1
-            ));
+        let (k, v) = match SettingLine::read(line) {
+            SettingLine::Skip => continue,
+            SettingLine::Assign { key, value } => (key.to_string(), value.trim()),
+            SettingLine::Malformed => {
+                return Err(anyhow!(
+                    "{}:{}: malformed setting, expected KEY=VALUE",
+                    filename.display(),
+                    index + 1
+                ))
+            }
         };
-        let k = line[..eq_pos].trim().to_string();
-        let v = line[eq_pos + 1..].trim();
         // Strip null bytes and control characters (except common whitespace)
         let cleaned: String = v
             .chars()

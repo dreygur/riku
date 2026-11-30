@@ -22,6 +22,7 @@ pub mod deploy_logger;
 pub mod display;
 pub mod domain;
 pub mod env;
+pub mod env_edit;
 pub mod file_names;
 pub mod flag;
 pub mod fs;

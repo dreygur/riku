@@ -3,7 +3,7 @@
 //! pick the router's template. The addresses themselves live in each copy's
 //! worker config, which `router::current_backends` reads.
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -12,6 +12,7 @@ use riku_container::types::CopyIndex;
 use super::ports::{free_loopback_port, pinned_port, unused_port};
 use super::socket::refuse_app_socket;
 use crate::config::RikuPaths;
+use crate::util::env_edit::{edit_settings, KeyEdit};
 
 const UWSGI_PROCESSES: &str = "4";
 const UWSGI_THREADS: &str = "4";
@@ -86,7 +87,7 @@ fn configure_web_env(
     Ok(())
 }
 
-/// Set the routing keys for `kind` and drop the other mode's keys.
+/// Set the routing key for `kind` and drop the other mode's key.
 ///
 /// An app that moves from `wsgi:` to `web:` (or back) would otherwise keep
 /// the old mode's keys: nginx picks its wsgi template whenever
@@ -95,15 +96,17 @@ fn configure_web_env(
 /// Neither mode persists a port or socket: with several copies there is no
 /// single value to keep, and the router reads each copy's address from its
 /// worker config.
-fn apply_route_keys(kind: &str, persisted: &mut HashMap<String, String>) {
+fn route_edits(kind: &str) -> [KeyEdit<'static>; 2] {
     if is_wsgi_kind(kind) {
-        persisted.remove("RIKU_NGINX_PORTMAP");
-        persisted.insert("RIKU_NGINX_WSGI".to_string(), "true".to_string());
-        return;
+        return [
+            KeyEdit::Remove("RIKU_NGINX_PORTMAP"),
+            KeyEdit::Set("RIKU_NGINX_WSGI", "true"),
+        ];
     }
-
-    persisted.remove("RIKU_NGINX_WSGI");
-    persisted.insert("RIKU_NGINX_PORTMAP".to_string(), "true".to_string());
+    [
+        KeyEdit::Remove("RIKU_NGINX_WSGI"),
+        KeyEdit::Set("RIKU_NGINX_PORTMAP", "true"),
+    ]
 }
 
 /// Drop every routing key, for an app with no web facing kind left.
@@ -116,48 +119,31 @@ pub(crate) fn drop_route_keys(persisted: &mut HashMap<String, String>) -> bool {
     persisted.len() != before
 }
 
-/// Read the app's ENV file, let `change` edit it, and write it back when
-/// `change` returns true.
-#[allow(clippy::question_mark)]
-fn rewrite_app_env(
-    app: &str,
-    paths: &RikuPaths,
-    change: impl FnOnce(&mut HashMap<String, String>) -> bool,
-) -> Result<()> {
+/// Apply `edits` to the lines of the app's ENV file. Every other line,
+/// comments and unexpanded `$VAR` references included, stays as written.
+fn edit_app_env(app: &str, paths: &RikuPaths, edits: &[KeyEdit]) -> Result<()> {
     let env_dir = paths.env_root.join(app);
     if let Err(e) = crate::util::create_private_dir(&env_dir) {
         return Err(e);
     }
-    let env_file = env_dir.join("ENV");
-
-    let mut persisted: HashMap<String, String> = HashMap::new();
-    if let Err(e) = crate::util::parse_settings(&env_file, &mut persisted) {
-        return Err(anyhow!("failed to read {}: {e}", env_file.display()));
-    }
-    if !change(&mut persisted) {
-        return Ok(());
-    }
-    match crate::util::write_config(&env_file, &persisted, "=") {
-        Ok(()) => Ok(()),
-        Err(e) => Err(anyhow!("failed to write {}: {e}", env_file.display())),
+    match edit_settings(&env_dir.join("ENV"), edits) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(e),
     }
 }
 
 /// Set the app ENV file's routing keys for `kind`, on every deploy, so the
 /// template the router picks follows the kind the Procfile has now. The
-/// addresses are not persisted, see `apply_route_keys`.
+/// addresses are not persisted, see `route_edits`.
 fn persist_route_env(app: &str, kind: &str, paths: &RikuPaths) -> Result<()> {
-    rewrite_app_env(app, paths, |persisted| {
-        apply_route_keys(kind, persisted);
-        true
-    })
+    edit_app_env(app, paths, &route_edits(kind))
 }
 
 /// Remove the routing keys from the app's ENV file. A deploy with no web
 /// facing kind calls this, so a port map left by an old `web:` line cannot
 /// win over `RIKU_NGINX_STATIC` or proxy to a port nothing of the app uses.
 pub(crate) fn clear_route_env(app: &str, paths: &RikuPaths) -> Result<()> {
-    rewrite_app_env(app, paths, drop_route_keys)
+    edit_app_env(app, paths, &ROUTE_KEYS.map(KeyEdit::Remove))
 }
 
 /// Build the environment map for a single worker instance.
