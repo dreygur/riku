@@ -1,5 +1,5 @@
 use super::discovery::{client_plugin_path_in, list_client_plugins_in};
-use super::execute::{check_trusted, is_executable};
+use super::execute::{check_owner_and_mode, check_trusted, is_executable};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -37,13 +37,25 @@ fn refuses_a_plugin_writable_by_group_or_others() {
 
 #[test]
 fn refuses_a_plugin_owned_by_another_user() {
-    let dir = TempDir::new().unwrap();
-    let path = plugin_with_mode(&dir, 0o755);
-    let other = nix::unistd::geteuid().as_raw() + 1;
+    let path = std::path::Path::new("/home/me/.config/rk/plugins/config");
 
-    let err = check_trusted(&path, other).unwrap_err().to_string();
+    let err = check_owner_and_mode(path, 1001, 0o755, 1000)
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("not owned by"), "{err}");
     assert!(err.contains(&path.display().to_string()), "{err}");
+}
+
+#[test]
+fn trusts_a_root_owned_plugin_only_root_can_write() {
+    let path = std::path::Path::new("/usr/local/lib/rk/config");
+    let uid = 1000;
+
+    assert!(check_owner_and_mode(path, 0, 0o755, uid).is_ok());
+    let err = check_owner_and_mode(path, 0, 0o775, uid)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("writable by group or others"), "{err}");
 }
 
 #[test]

@@ -202,8 +202,9 @@ riku running as the ssh forced command on the server) the built in command
 runs and no plugin is looked up. `rk` never runs server code, so it also
 runs a plugin for a command with no server selected, with an empty `$1`.
 
-A plugin file must be owned by you and not writable by its group or by
-others. Riku refuses to run any other file and names it in the error.
+A plugin file must be owned by you or by root and not writable by its group
+or by others. Riku refuses to run any other file and names it in the error.
+A symlinked plugin is judged by the file it points to.
 
 ### Plugin Location
 

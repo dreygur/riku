@@ -24,22 +24,32 @@ pub(crate) fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// Refuses a plugin file that someone other than `uid` could have written:
-/// one owned by another user, or writable by its group or by others.
+/// Refuses a plugin file that someone other than `uid` or root could have
+/// written: one owned by another user, or writable by its group or by
+/// others.
+///
+/// The metadata is read with `fs::metadata`, which follows symlinks, so a
+/// linked plugin is judged by its final target, the file `execute_plugin`
+/// runs. The link itself and the directories on the way are not checked.
 pub(crate) fn check_trusted(path: &Path, uid: u32) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
 
-    let meta = match fs::metadata(path) {
-        Ok(meta) => meta,
-        Err(e) => return Err(anyhow!("cannot read {}: {e}", path.display())),
-    };
-    if meta.uid() != uid {
+    match fs::metadata(path) {
+        Ok(meta) => check_owner_and_mode(path, meta.uid(), meta.mode(), uid),
+        Err(e) => Err(anyhow!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// The decision [`check_trusted`] makes from a file's `owner` and `mode`.
+pub(crate) fn check_owner_and_mode(path: &Path, owner: u32, mode: u32, uid: u32) -> Result<()> {
+    const ROOT_UID: u32 = 0;
+    if owner != uid && owner != ROOT_UID {
         return Err(anyhow!(
-            "refusing client plugin {}: not owned by uid {uid}",
+            "refusing client plugin {}: not owned by uid {uid} or root",
             path.display()
         ));
     }
-    if meta.mode() & 0o022 != 0 {
+    if mode & 0o022 != 0 {
         return Err(anyhow!(
             "refusing client plugin {}: writable by group or others. Run: chmod go-w {}",
             path.display(),
