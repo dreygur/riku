@@ -8,6 +8,7 @@ use std::fs;
 use super::env_change::EnvChange;
 use crate::config::app_settings::keys;
 use crate::config::RikuPaths;
+use crate::util::env::assignment;
 use crate::util::{display, parse_settings, require_app};
 
 /// Show app configuration (ENV file).
@@ -75,7 +76,7 @@ fn write_and_redeploy(
 fn set_keys(settings: &[String]) -> Vec<&str> {
     settings
         .iter()
-        .filter_map(|s| s.split_once('=').map(|(key, _)| key.trim()))
+        .filter_map(|s| assignment(s).map(|(key, _)| key))
         .collect()
 }
 
@@ -97,14 +98,16 @@ pub fn cmd_config_set(paths: &RikuPaths, app: &str, settings: &[String]) -> Resu
 /// confirmation). Each argument is one `KEY=VALUE` pair taken as is, so a
 /// value may hold spaces; the caller's shell or the ssh split already
 /// removed any quoting. The value is stored as given and read back with the
-/// ENV file's dotenv rules, so `KEY='x'` reads as `x`. Refuses riku
-/// settings, malformed pairs and newlines. `app` must already be validated.
+/// ENV file's dotenv rules, so `KEY='x'` reads as `x`. The key is read as
+/// an ENV line's key is, so `export KEY=1` sets `KEY`. Refuses riku
+/// settings, malformed pairs (a leading `#` included, since the line would
+/// be a comment) and newlines. `app` must already be validated.
 pub fn config_after_set(paths: &RikuPaths, app: &str, settings: &[String]) -> Result<EnvChange> {
     let mut sets: Vec<(String, String)> = Vec::new();
     for s in settings {
-        if let Some(eq_pos) = s.find('=') {
-            let k = s[..eq_pos].trim().to_string();
-            let v = s[eq_pos + 1..].trim().to_string();
+        if let Some((key, value)) = assignment(s) {
+            let k = key.to_string();
+            let v = value.trim().to_string();
 
             if let Some(path) = keys::path_for_env(&k) {
                 anyhow::bail!("{k} is a riku setting; use riku settings set {app} {path}=...");

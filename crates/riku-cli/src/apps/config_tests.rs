@@ -75,6 +75,22 @@ fn isolation_root_is_refused_as_a_plain_env_key() {
 }
 
 #[test]
+fn an_exported_riku_setting_is_refused_like_a_bare_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = app_with_env(tmp.path());
+    let refusal = |setting: &str| match config_after_set(&paths, "shop", &[setting.to_string()]) {
+        Ok(_) => panic!("config set accepted {setting}"),
+        Err(e) => e.to_string(),
+    };
+
+    let bare = refusal("RIKU_MAX_MEMORY_MB=1");
+    let exported = refusal("export RIKU_MAX_MEMORY_MB=1");
+
+    assert!(bare.contains("riku settings set"), "{bare}");
+    assert_eq!(exported, bare);
+}
+
+#[test]
 fn newline_in_value_fails() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = app_with_env(tmp.path());
