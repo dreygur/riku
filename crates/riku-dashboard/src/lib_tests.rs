@@ -11,3 +11,16 @@ async fn reports_real_port_when_binding_zero() {
     assert_ne!(port, 0);
     assert_eq!(port, listener.local_addr().unwrap().port());
 }
+
+#[test]
+fn non_loopback_bind_with_an_empty_token_is_refused() {
+    let addr: SocketAddr = "0.0.0.0:8088".parse().unwrap();
+
+    let token = resolve_token(Some(" ".to_string()), Some(String::new()));
+
+    assert_eq!(token, None, "a blank token counted as set");
+    assert!(
+        check_exposure(addr, token.as_deref()).is_err(),
+        "non-loopback bind allowed with a blank token"
+    );
+}

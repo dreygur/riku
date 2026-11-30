@@ -56,20 +56,17 @@ pub(crate) struct DashboardState {
 
 /// Run the dashboard, blocking until the process is stopped. `bind` is a
 /// `host:port` string; `token` (or `RIKU_DASHBOARD_TOKEN`) gates the API.
+// Project rule 16 forbids `?`, and this lint asks for exactly that rewrite.
+#[allow(clippy::question_mark)]
 pub fn run(paths: &RikuPaths, bind: &str, token: Option<String>) -> Result<()> {
     let addr: SocketAddr = match bind.parse() {
         Ok(addr) => addr,
         Err(e) => return Err(anyhow!("invalid --bind address '{bind}': {e}")),
     };
 
-    let token = token.or_else(|| std::env::var("RIKU_DASHBOARD_TOKEN").ok());
-
-    // Refuse to expose the API beyond loopback without a token.
-    if !is_loopback(&addr.ip()) && token.is_none() {
-        return Err(anyhow!(
-            "binding {addr} is non-loopback; set RIKU_DASHBOARD_TOKEN (or pass --token) first, \
-             or bind 127.0.0.1 and tunnel over SSH"
-        ));
+    let token = resolve_token(token, std::env::var("RIKU_DASHBOARD_TOKEN").ok());
+    if let Err(e) = check_exposure(addr, token.as_deref()) {
+        return Err(e);
     }
 
     let state = DashboardState {
@@ -85,6 +82,23 @@ pub fn run(paths: &RikuPaths, bind: &str, token: Option<String>) -> Result<()> {
         Err(e) => return Err(anyhow!("building tokio runtime: {e}")),
     };
     runtime.block_on(serve(addr, state))
+}
+
+/// The API token: the `--token` flag, else `RIKU_DASHBOARD_TOKEN`. A blank
+/// token is no token, so neither the bind check nor the API accepts it.
+fn resolve_token(flag: Option<String>, env: Option<String>) -> Option<String> {
+    flag.or(env).filter(|token| !token.trim().is_empty())
+}
+
+/// Refuses to expose the API beyond loopback without a token.
+fn check_exposure(addr: SocketAddr, token: Option<&str>) -> Result<()> {
+    if is_loopback(&addr.ip()) || token.is_some() {
+        return Ok(());
+    }
+    Err(anyhow!(
+        "binding {addr} is non-loopback; set RIKU_DASHBOARD_TOKEN (or pass --token) first, \
+         or bind 127.0.0.1 and tunnel over SSH"
+    ))
 }
 
 /// Binds `addr` and returns the listener with the line that reports the port
