@@ -12,6 +12,7 @@
 //! - A port the app sets is checked; a port mode app without one gets one
 //!   from the range, kept in the routing state while it stays in port mode.
 //! - A router plugin only does domain mode.
+//! - A domain another app serves is refused (`domain_claim`).
 
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
@@ -19,6 +20,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use anyhow::{anyhow, Result};
 
 use crate::config::settings::RoutingSettings;
+use crate::router::domain_claim::refuse_claimed;
 use crate::router::port_rules::{check_port, pick_port};
 use crate::router::routing_state::{Entry, RoutingState};
 use crate::util::outbound_ip::public_v4;
@@ -217,6 +219,9 @@ pub fn resolve(
             }
             Err(why) => routing.fallback_skipped = why,
         }
+    }
+    if let Err(e) = refuse_claimed(app, &routing.domains, state) {
+        return Err(e);
     }
     let serves_a_port = !env.contains_key(WSGI_KEY) && !serves_static_site(env);
     let implicit_port = routing.domains.is_empty() && !plugin_router && serves_a_port;

@@ -13,6 +13,11 @@ With no `routing.mode`, an app with a domain (its own or the fallback) is in
 domain mode, and one without is in port mode. The push output ends with the
 app's URL.
 
+A domain belongs to one app. A push that names a domain another app on the
+server already serves fails and names that app; remove the domain from the
+other app and redeploy it first. Names are compared without case, and a
+wildcard such as `*.apps.example.com` conflicts only with the same wildcard.
+
 ## The fallback domain
 
 An app with no `domains` gets a name from the server's fallback pattern in
