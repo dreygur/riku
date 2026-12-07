@@ -47,7 +47,7 @@ jobs:
       # Pinned to a commit, not a branch: a mutable ref on a third-party action
       # means whoever can push to it runs code in this job.
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@5885714d0a40a14b2535c6ffc051fd8e49aa9665 # v1.27.0
+        uses: cargo-bins/cargo-binstall@4d49f1d1ac88532b821c23d8f99c7ead3753d536 # v1.29.0
 
       # Installs mise and the helper tools declared in mise.toml
       # (nextest, llvm-cov, audit, deny); caches them between runs.
